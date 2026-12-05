@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Classbook</title>
+  <link rel="icon" href="/assets/img/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <link rel="stylesheet" href="/assets/css/landing.css">
+  <script src="/vendor/html5-qrcode.min.js" defer></script>
+  <script type="module" src="/assets/js/login.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" id="brand"><span>Classbook</span></a>
+    <nav><a href="/teacher/login">Teachers</a></nav>
+  </header>
+
+  <main class="narrow">
+    <h1>Sign in</h1>
+    <p class="muted">Students and parents use the same card.</p>
+
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" aria-controls="tab-pass" id="t-pass"></button>
+      <button role="tab" aria-selected="false" aria-controls="tab-scan" id="t-scan"></button>
+    </div>
+
+    <section id="tab-pass" role="tabpanel">
+      <form class="form" id="pass-form" autocomplete="off">
+        <label class="field">
+          <span>Passcode</span>
+          <input class="input big" name="passcode" placeholder="XXXXX-XXXXX" maxlength="14" required autofocus spellcheck="false" autocapitalize="characters">
+          <small>The 10 characters printed under "Passcode" on your card.</small>
+        </label>
+        <p class="error" id="pass-error" role="alert" hidden></p>
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+    </section>
+
+    <section id="tab-scan" role="tabpanel" hidden>
+      <div id="reader"></div>
+      <div class="row" style="margin-top:14px;justify-content:space-between">
+        <p class="faint">Hold the QR code on your card in front of the camera.</p>
+        <label class="link-btn">Use a photo instead<input type="file" accept="image/*" class="sr-only" id="scan-file"></label>
+      </div>
+      <p class="error" id="scan-error" role="alert" hidden></p>
+    </section>
+
+    <p style="margin-top:36px" class="muted">New student? <a href="/join">Create your profile</a> to get your card.</p>
+  </main>
+</body>
+</html>

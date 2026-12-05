@@ -1,0 +1,63 @@
+/* Public pages: landing, sign in, join */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1160px; margin: 0 auto; padding: 20px var(--gutter); }
+.top nav { display: flex; align-items: center; gap: 18px; }
+.top nav a:not(.btn) { color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.top nav a:not(.btn):hover { color: var(--ink); }
+
+.hero {
+  max-width: 1160px; margin: 0 auto; padding: clamp(32px, 6vw, 80px) var(--gutter) clamp(48px, 7vw, 96px);
+  display: grid; grid-template-columns: 1.05fr 1fr; gap: clamp(32px, 5vw, 72px); align-items: center;
+}
+.hero h1 { font-size: clamp(2.4rem, 5.2vw, 4.1rem); line-height: 1.02; max-width: 12ch; }
+.hero p.lede { margin-top: 22px; font-size: 1.15rem; color: var(--ink-2); max-width: 46ch; }
+.hero .row { margin-top: 30px; }
+
+.stage { position: relative; min-height: 380px; display: grid; place-items: center; }
+.slip {
+  position: absolute; right: 0; top: 0; width: min(78%, 330px);
+  background: #fff; border: 1px solid var(--rule); border-radius: 14px; padding: 18px 20px 20px;
+  transform: rotate(3deg); box-shadow: 0 18px 36px -26px rgba(23, 32, 27, 0.5);
+}
+.slip h3 { font: 600 1rem var(--serif); margin-bottom: 10px; }
+.slip ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.slip li { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--rule); padding-bottom: 6px; font-size: 0.92rem; }
+.slip li b { font-family: var(--serif); }
+.stage .idcard { position: relative; z-index: 1; transform: rotate(-4deg) translate(-6%, 22%); }
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; }
+  .stage { min-height: 0; padding-top: 140px; }
+  .stage .idcard { transform: rotate(-3deg); }
+  .slip { right: 4%; }
+}
+
+.band { max-width: 1160px; margin: 0 auto; padding: 56px var(--gutter); border-top: 1px solid var(--rule); }
+.band > h2 { font: 600 clamp(1.5rem, 2.6vw, 2rem)/1.15 var(--serif); max-width: 22ch; margin-bottom: 28px; }
+.ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.ways article { display: grid; gap: 8px; align-content: start; }
+.ways .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--mint); color: var(--green); margin-bottom: 6px; }
+.ways .ic svg { width: 22px; height: 22px; }
+@media (max-width: 760px) { .ways { grid-template-columns: 1fr; } }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.split .panel ul { margin: 12px 0 0; padding-left: 18px; display: grid; gap: 6px; color: var(--ink-2); }
+@media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
+
+.foot { max-width: 1160px; margin: 0 auto; padding: 28px var(--gutter) 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; color: var(--ink-3); font-size: 0.9rem; border-top: 1px solid var(--rule); }
+
+/* Narrow centred pages (sign in, join) */
+.narrow { max-width: 560px; margin: 0 auto; padding: 24px 16px 64px; }
+.narrow h1 { margin-bottom: 8px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 24px 0; border-radius: 999px; background: var(--rule-2); }
+.tabs button { border: 0; background: none; padding: 10px; border-radius: 999px; font-weight: 600; color: var(--ink-2); cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px; }
+.tabs button svg { width: 18px; height: 18px; }
+.tabs button[aria-selected='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(23, 32, 27, 0.12); }
+#reader { border-radius: var(--r-lg); overflow: hidden; background: var(--ink); min-height: 280px; }
+#reader video { width: 100% !important; }
+
+.steps { display: flex; gap: 6px; margin: 20px 0 28px; }
+.steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--rule); }
+.steps i.on { background: var(--green); }
+.step-label { color: var(--ink-3); font-size: 0.9rem; font-weight: 500; }
+.reveal { display: grid; justify-items: center; gap: 20px; text-align: center; }
+.reveal .idcard { animation: deal 0.7s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes deal { from { opacity: 0; transform: translateY(24px) rotate(-6deg) scale(0.96); } to { opacity: 1; transform: none; } }

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Classbook</title>
+  <meta name="description" content="Student cards with QR sign-in, grades, teacher notes and study profiles.">
+  <link rel="icon" href="/assets/img/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <link rel="stylesheet" href="/assets/css/landing.css">
+  <script type="module" src="/assets/js/landing.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" id="brand"><span>Classbook</span></a>
+    <nav>
+      <a href="/teacher/login">Teachers</a>
+      <a class="btn small" href="/login">Sign in</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Your whole school year, on one card.</h1>
+        <p class="lede">Scan your student card or type its passcode to see your grades, your teachers' notes and the way you learn best. Your parents use the same card from their phone.</p>
+        <div class="row">
+          <a class="btn" href="/login">Sign in with my card</a>
+          <a class="btn ghost" href="/join">Create my profile</a>
+        </div>
+      </div>
+      <div class="stage" aria-hidden="true">
+        <div class="slip">
+          <h3>Sara's last results</h3>
+          <ul>
+            <li><span>Biology · Genetics</span><b>18.5</b></li>
+            <li><span>English · Grammar</span><b>15</b></li>
+            <li><span>Mathematics · Functions</span><b>13.5</b></li>
+            <li><span>Physics · Forces</span><b>11</b></li>
+          </ul>
+        </div>
+        <div id="demo-card"></div>
+      </div>
+    </section>
+
+    <section class="band">
+      <h2>Three ways to open your profile</h2>
+      <div class="ways">
+        <article>
+          <div class="ic" id="ic-camera"></div>
+          <h3>Scan the QR code</h3>
+          <p class="muted">Hold your card up to any phone or laptop camera on the sign-in page. You're in within a second.</p>
+        </article>
+        <article>
+          <div class="ic" id="ic-key"></div>
+          <h3>Type the passcode</h3>
+          <p class="muted">Card at home? Every card has a 10-character passcode that works from any device.</p>
+        </article>
+        <article>
+          <div class="ic" id="ic-people"></div>
+          <h3>Share it with family</h3>
+          <p class="muted">Parents sign in with the same card to follow grades and teacher notes. Lost the card? Reset it and the old one stops working.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="band">
+      <h2>Your friends see who you are, not your grades</h2>
+      <div class="split">
+        <div class="panel">
+          <h3>Classmates can see</h3>
+          <ul>
+            <li>Your name, photo and class</li>
+            <li>Your favourite subject</li>
+            <li>Your study style, like "The Night Owl Visual Learner 🦉"</li>
+            <li>The short description you write about yourself</li>
+          </ul>
+        </div>
+        <div class="panel dark">
+          <h3>Only you, your family and teachers see</h3>
+          <ul style="color:#CFE2D6">
+            <li>Every grade and your averages</li>
+            <li>Notes from your teachers</li>
+            <li>Upcoming tests and your study plan</li>
+            <li>Your passcode and QR code</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>Classbook — a school project.</span>
+    <a href="/teacher/login">Teacher sign in</a>
+  </footer>
+</body>
+</html>

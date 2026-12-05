@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teacher sign in · Classbook</title>
+  <link rel="icon" href="/assets/img/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <link rel="stylesheet" href="/assets/css/landing.css">
+  <script type="module" src="/assets/js/teacher-login.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" id="brand"><span>Classbook</span></a>
+    <nav><a href="/login">Student sign in</a></nav>
+  </header>
+  <main class="narrow">
+    <h1>Teacher sign in</h1>
+    <p class="muted">Use the teacher code your school gave you. It opens the gradebook for every class.</p>
+    <form class="form" id="form" style="margin-top:28px" autocomplete="off">
+      <label class="field"><span>Your name</span>
+        <input class="input" name="teacher" placeholder="e.g. Ms. Haddad" maxlength="60" required autocomplete="name">
+        <small>Shown on the notes you write about students.</small></label>
+      <label class="field"><span>Teacher code</span>
+        <input class="input" name="code" type="password" required autocomplete="current-password"></label>
+      <p class="error" role="alert" hidden></p>
+      <button class="btn" type="submit">Open gradebook</button>
+    </form>
+  </main>
+</body>
+</html>
