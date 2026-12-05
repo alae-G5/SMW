@@ -77,6 +77,30 @@ db.exec(`
   );
 `);
 
+// ---- Added later: attendance, timestamps for "new since your last visit" ----
+db.exec(`
+  CREATE TABLE IF NOT EXISTS attendance (
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    date       TEXT NOT NULL,                     -- local school day, YYYY-MM-DD
+    check_in   TEXT NOT NULL,                     -- ISO time
+    check_out  TEXT,
+    PRIMARY KEY (student_id, date)
+  );
+`);
+
+function addColumn(table, column, type) {
+  const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+  if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+addColumn('grades', 'graded_at', 'TEXT');
+addColumn('notes', 'created_at', 'TEXT');
+addColumn('students', 'last_seen_at', 'TEXT');
+db.exec(`
+  UPDATE grades SET graded_at = (SELECT date FROM assessments a WHERE a.id = grades.assessment_id) || 'T15:00:00.000Z'
+    WHERE graded_at IS NULL;
+  UPDATE notes SET created_at = date || 'T12:00:00.000Z' WHERE created_at IS NULL;
+`);
+
 export function transaction(fn) {
   db.exec('BEGIN');
   try {

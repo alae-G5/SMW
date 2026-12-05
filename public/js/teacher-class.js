@@ -1,4 +1,5 @@
-import { $, $$, api, esc, avatarImg, mountShell, fmtDate, toast, n1, icon } from './core.js';
+import { $, $$, api, esc, avatarImg, mountShell, fmtDate, toast, n1, drawerLinks } from './core.js';
+import { openTeacherQuickView } from './quick-view.js';
 
 await mountShell('teacher');
 const classId = Number(location.pathname.split('/').pop());
@@ -11,6 +12,11 @@ async function load() {
   data = await api(`/api/teacher/class/${classId}?subject=${subject}`);
   render();
 }
+
+// Clicking a student's name slides out their quick view.
+drawerLinks($('#app'), '.gradebook a[href^="/teacher/student/"]', (a) => {
+  openTeacherQuickView(decodeURIComponent(a.getAttribute('href').split('/').pop()));
+});
 
 function gradeOf(aid, sid) {
   return data.grades.find((g) => g.assessment_id === aid && g.student_id === sid)?.score;

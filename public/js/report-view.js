@@ -1,6 +1,33 @@
 // Panels that show a student's full report. Used by the student home page
 // and by the teacher's student page, so both always look the same.
-import { esc, avatarImg, sparkline, radar, fmtDate, tone, n1 } from './core.js';
+import { esc, avatarImg, sparkline, radar, fmtDate, fmtTime, tone, n1 } from './core.js';
+
+export function attendanceStrip(a) {
+  const label = { 'on-time': 'On time', late: 'Late', absent: 'Absent', pending: 'Today, not checked in yet' };
+  return `<div class="att-strip" role="img" aria-label="Last 20 school days: ${a.present} present, ${a.late} late">
+    ${a.days.map((d) => `<i class="${d.status}" title="${fmtDate(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}: ${label[d.status]}${d.checkIn ? ` (${fmtTime(d.checkIn)})` : ''}"></i>`).join('')}
+  </div>`;
+}
+
+export function attendancePanel(a, { you = true } = {}) {
+  const t = a.today;
+  const todayLine = !t.schoolDay
+    ? 'No school today.'
+    : t.checkIn
+      ? `Checked in at <b>${fmtTime(t.checkIn)}</b>${t.late ? ' <span class="tag amber">Late</span>' : ''}${t.checkOut ? ` · out at <b>${fmtTime(t.checkOut)}</b>` : ''}`
+      : `${you ? 'You haven\'t' : 'Hasn\'t'} checked in yet today.`;
+  return `<section class="panel">
+    <div class="panel-head"><h2>Attendance</h2><span class="faint">Last 20 school days</span></div>
+    <p style="margin-bottom:14px">${todayLine}</p>
+    <div class="row" style="gap:22px;margin-bottom:14px">
+      <p><span class="score" style="font-size:1.6rem">${a.present}</span><small class="faint"> / ${a.total} days</small></p>
+      <p><span class="score" style="font-size:1.6rem">${a.late}</span><small class="faint"> late</small></p>
+      <p><span class="score tone-good" style="font-size:1.6rem">${a.streak}</span><small class="faint"> on time in a row</small></p>
+    </div>
+    ${attendanceStrip(a)}
+    <div class="legend" style="margin-top:10px"><span><i></i>On time</span><span><i class="late"></i>Late</span><span><i class="absent"></i>Absent</span></div>
+  </section>`;
+}
 
 export function summaryPanel(r, { you = true } = {}) {
   const o = r.overall;
@@ -9,7 +36,7 @@ export function summaryPanel(r, { you = true } = {}) {
   return `<section class="panel">
     <div class="panel-head"><h2>Overall average</h2><span class="faint">${o.tests} graded tests</span></div>
     <div class="row" style="align-items:flex-end;gap:18px">
-      <p class="serif ${tone(o.avg)}" style="font-size:clamp(3rem,7vw,4.4rem);line-height:.9;font-weight:600">${n1(o.avg)}<span style="font-size:1.2rem;color:var(--ink-3);font-weight:500"> /20</span></p>
+      <p class="serif ${tone(o.avg)}" style="font-size:clamp(3rem,7vw,4.4rem);line-height:.9;font-weight:600"><span data-count="${o.avg ?? ''}">${n1(o.avg)}</span><span style="font-size:1.2rem;color:var(--ink-3);font-weight:500"> /20</span></p>
       <div style="padding-bottom:6px">
         ${deltaText ? `<p class="${delta > 0 ? 'tone-good' : delta < 0 ? 'tone-low' : 'muted'}" style="font-weight:600">${delta > 0 ? '↑' : delta < 0 ? '↓' : '→'} ${deltaText}</p>` : ''}
         ${r.best ? `<p class="muted">${you ? 'Your' : 'Their'} strongest subject is <span class="mark">${esc(r.best.name)}</span></p>` : ''}

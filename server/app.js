@@ -17,6 +17,7 @@ import {
 import { QUIZ, validateAnswers } from './style.js';
 import { AVATAR_KEYS, avatarSvg } from './avatars.js';
 import { studentRow, publicProfile, fullReport, today } from './report.js';
+import { isLate, isWeekend } from './time.js';
 
 const app = express();
 // Online, the host's proxy sits in front of the app: trust it so each visitor's
@@ -63,6 +64,7 @@ const appPage = (script, title) => (_req, res) => res.type('html').send(`<!docty
   <link rel="stylesheet" href="${FONTS}">
   <link rel="stylesheet" href="/assets/css/app.css">
   ${script === 'teacher-import' ? '<script src="/vendor/xlsx.full.min.js" defer></script>' : ''}
+  ${script === 'teacher-attendance' ? '<script src="/vendor/html5-qrcode.min.js" defer></script>' : ''}
   <script type="module" src="/assets/js/${script}.js"></script>
 </head>
 <body>
@@ -90,7 +92,8 @@ function validAvatar(a) {
   if (typeof a !== 'string') return false;
   if (a.startsWith('preset:')) return AVATAR_KEYS.includes(a.slice(7));
   // Uploaded photos arrive already resized in the browser. Only JPEG/PNG/WebP, max ~400 KB.
-  return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length < 550_000;
+  // The browser shrinks photos to 256×256 (~25 KB), so 150 KB is plenty.
+  return a.length < 150_000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a);
 }
 
 // The QR code points at the address the site is being used from (localhost,
@@ -143,13 +146,14 @@ app.get('/teacher', teacherPage, appPage('teacher', 'Classes'));
 app.get('/teacher/class/:id', teacherPage, appPage('teacher-class', 'Gradebook'));
 app.get('/teacher/student/:code', teacherPage, appPage('teacher-student', 'Student'));
 app.get('/teacher/import', teacherPage, appPage('teacher-import', 'Import grades'));
+app.get('/teacher/attendance', teacherPage, appPage('teacher-attendance', 'Attendance'));
 
 // Scanning a card with a phone camera opens this link and signs the student in.
 app.get('/k/:token', limiter({ max: 20 }), (req, res) => {
   const s = db.prepare('SELECT id FROM students WHERE qr_hash = ?').get(qrHash(req.params.token));
   if (!s) { req.fail(); return res.redirect('/login?card=invalid'); }
   createSession(res, { role: 'student', studentId: s.id });
-  res.redirect('/home');
+  res.set('Cache-Control', 'no-store').redirect('/home');
 });
 
 /* ================================================================
@@ -204,7 +208,7 @@ app.get('/api/join/options', (_req, res) => {
   });
 });
 
-app.post('/api/join', limiter({ max: 10 }), async (req, res) => {
+app.post('/api/join', limiter({ max: 10 }), limiter({ max: 30, windowMin: 60, countAll: true, name: 'join-any' }), async (req, res) => {
   const b = req.body;
   if (!safeEqual(String(b.schoolCode || '').trim().toUpperCase(), config.schoolCode.toUpperCase())) {
     req.fail();
@@ -386,10 +390,12 @@ app.put('/api/teacher/grades', teacherApi, (req, res) => {
     db.prepare('DELETE FROM grades WHERE assessment_id = ? AND student_id = ?').run(a.id, s.id);
     return res.json({ ok: true });
   }
-  const n = Number(score);
+  const valid = typeof score === 'number' || (typeof score === 'string' && /^\d+(\.\d+)?$/.test(score.trim()));
+  const n = valid ? Number(score) : NaN;
   if (!Number.isFinite(n) || n < 0 || n > a.max) return res.status(400).json({ error: `Scores go from 0 to ${a.max}.` });
-  db.prepare(`INSERT INTO grades (assessment_id, student_id, score) VALUES (?, ?, ?)
-    ON CONFLICT (assessment_id, student_id) DO UPDATE SET score = excluded.score`).run(a.id, s.id, n);
+  db.prepare(`INSERT INTO grades (assessment_id, student_id, score, graded_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (assessment_id, student_id) DO UPDATE SET score = excluded.score, graded_at = excluded.graded_at`)
+    .run(a.id, s.id, n, new Date().toISOString());
   res.json({ ok: true });
 });
 
@@ -416,8 +422,9 @@ app.post('/api/teacher/import', teacherApi, (req, res) => {
   const id = transaction(() => {
     const aid = Number(db.prepare('INSERT INTO assessments (class_id, subject_id, title, date, max) VALUES (?, ?, ?, ?, ?)')
       .run(a.classId, a.subjectId, a.title, a.date, a.max).lastInsertRowid);
-    const ins = db.prepare('INSERT OR REPLACE INTO grades (assessment_id, student_id, score) VALUES (?, ?, ?)');
-    for (const m of matched) ins.run(aid, m.id, m.score);
+    const ins = db.prepare('INSERT OR REPLACE INTO grades (assessment_id, student_id, score, graded_at) VALUES (?, ?, ?, ?)');
+    const now = new Date().toISOString();
+    for (const m of matched) ins.run(aid, m.id, m.score, now);
     return aid;
   });
   res.json({ ok: true, id, imported: matched.length, skipped });
@@ -435,8 +442,8 @@ app.post('/api/teacher/student/:code/notes', teacherApi, (req, res) => {
   const kind = req.body.kind === 'concern' ? 'concern' : 'praise';
   const text = clean(req.body.text, 300);
   if (text.length < 3) return res.status(400).json({ error: 'Write the note first.' });
-  db.prepare('INSERT INTO notes (student_id, kind, text, author, date) VALUES (?, ?, ?, ?, ?)')
-    .run(s.id, kind, text, req.session.teacher_name, today());
+  db.prepare('INSERT INTO notes (student_id, kind, text, author, date, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(s.id, kind, text, req.session.teacher_name, today(), new Date().toISOString());
   res.json({ ok: true });
 });
 
@@ -455,6 +462,115 @@ app.post('/api/teacher/student/:code/card/reset', teacherApi, async (req, res) =
   const s = studentRow('code', req.params.code);
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
   res.json(await resetCard(s.id, originOf(req)));
+});
+
+/* ================================================================
+   UPDATES ("what's new since your last visit")
+   ================================================================ */
+app.get('/api/me/updates', studentApi, (req, res) => {
+  const s = studentRow('id', req.session.student_id);
+  const since = s.last_seen_at || new Date(Date.now() - 14 * 864e5).toISOString();
+  const grades = db.prepare(`
+    SELECT 'grade' AS type, a.title, sub.name AS subject, g.score, a.max, g.graded_at AS at
+    FROM grades g JOIN assessments a ON a.id = g.assessment_id JOIN subjects sub ON sub.id = a.subject_id
+    WHERE g.student_id = ? ORDER BY g.graded_at DESC LIMIT 15`).all(s.id);
+  const notes = db.prepare(`
+    SELECT 'note' AS type, kind, text, author, created_at AS at FROM notes
+    WHERE student_id = ? ORDER BY created_at DESC LIMIT 10`).all(s.id);
+  const items = [...grades, ...notes]
+    .sort((x, y) => (y.at || '').localeCompare(x.at || ''))
+    .slice(0, 15)
+    .map((i) => ({ ...i, unread: (i.at || '') > since }));
+  res.json({ unread: items.filter((i) => i.unread).length, items });
+});
+
+app.post('/api/me/updates/seen', studentApi, (req, res) => {
+  db.prepare('UPDATE students SET last_seen_at = ? WHERE id = ?').run(new Date().toISOString(), req.session.student_id);
+  res.json({ ok: true });
+});
+
+/* ================================================================
+   ATTENDANCE (teachers scan student cards: 1st scan = in, 2nd = out)
+   ================================================================ */
+const attendanceRow = db.prepare('SELECT * FROM attendance WHERE student_id = ? AND date = ?');
+
+/** Finds a student from a scanned QR code, a typed student ID or a passcode. */
+function findStudentFromScan(text) {
+  const t = String(text || '').trim().slice(0, 300);
+  const qr = t.match(/\/k\/([A-Za-z0-9_-]{20,64})/);
+  if (qr) return db.prepare('SELECT id FROM students WHERE qr_hash = ?').get(qrHash(qr[1]));
+  if (/^S-\d{1,6}$/i.test(t)) return db.prepare('SELECT id FROM students WHERE code = ?').get(t.toUpperCase());
+  if (t.length >= 8) return db.prepare('SELECT id FROM students WHERE passcode_hash = ?').get(passcodeHash(t));
+  return null;
+}
+
+function attendanceView(studentId, day) {
+  const s = studentRow('id', studentId);
+  const r = attendanceRow.get(studentId, day);
+  return {
+    student: { code: s.code, name: s.name, avatar: s.avatar, className: s.class_name },
+    checkIn: r?.check_in || null,
+    checkOut: r?.check_out || null,
+    late: r ? isLate(r.check_in) : false,
+  };
+}
+
+app.post('/api/teacher/attendance/scan', teacherApi, limiter({ max: 60, windowMin: 5 }), (req, res) => {
+  const found = findStudentFromScan(req.body.text);
+  if (!found) {
+    req.fail();
+    return res.status(404).json({ error: 'No student matches this card. It may have been reset.' });
+  }
+  const day = today();
+  const now = new Date().toISOString();
+  const r = attendanceRow.get(found.id, day);
+  let action;
+  if (!r) {
+    db.prepare('INSERT INTO attendance (student_id, date, check_in) VALUES (?, ?, ?)').run(found.id, day, now);
+    action = 'in';
+  } else if (!r.check_out) {
+    // Ignore a double scan within 2 minutes of checking in.
+    if (Date.now() - Date.parse(r.check_in) < 2 * 60e3) action = 'repeat';
+    else {
+      db.prepare('UPDATE attendance SET check_out = ? WHERE student_id = ? AND date = ?').run(now, found.id, day);
+      action = 'out';
+    }
+  } else action = 'done';
+  res.json({ action, ...attendanceView(found.id, day) });
+});
+
+app.post('/api/teacher/attendance/mark', teacherApi, (req, res) => {
+  const s = studentRow('code', String(req.body.code || ''));
+  if (!s) return res.status(404).json({ error: 'No student has that ID.' });
+  const day = today();
+  const now = new Date().toISOString();
+  const r = attendanceRow.get(s.id, day);
+  if (req.body.action === 'in' && !r) {
+    db.prepare('INSERT INTO attendance (student_id, date, check_in) VALUES (?, ?, ?)').run(s.id, day, now);
+  } else if (req.body.action === 'out' && r && !r.check_out) {
+    db.prepare('UPDATE attendance SET check_out = ? WHERE student_id = ? AND date = ?').run(now, s.id, day);
+  } else if (req.body.action === 'clear') {
+    db.prepare('DELETE FROM attendance WHERE student_id = ? AND date = ?').run(s.id, day);
+  } else {
+    return res.status(400).json({ error: 'That change isn\'t possible right now.' });
+  }
+  res.json({ ok: true, ...attendanceView(s.id, day) });
+});
+
+app.get('/api/teacher/attendance', teacherApi, (req, res) => {
+  const classes = db.prepare('SELECT id, name FROM classes ORDER BY grade, name').all();
+  const classId = Number(req.query.class) || classes[0]?.id;
+  const day = today();
+  const rows = db.prepare(`
+    SELECT s.code, s.name, s.avatar, a.check_in, a.check_out FROM students s
+    LEFT JOIN attendance a ON a.student_id = s.id AND a.date = ?
+    WHERE s.class_id = ? ORDER BY s.name`).all(day, classId)
+    .map((r) => ({ ...r, late: r.check_in ? isLate(r.check_in) : false }));
+  res.json({
+    classes, classId, date: day, schoolDay: !isWeekend(day), schoolStart: config.schoolStart, rows,
+    present: rows.filter((r) => r.check_in).length,
+    late: rows.filter((r) => r.late).length,
+  });
 });
 
 /* ---------------- Fallbacks ---------------- */

@@ -7,6 +7,7 @@ import { config, ROOT } from '../server/config.js';
 import { db, transaction } from '../server/db.js';
 import { newCard, qrUrl } from '../server/security.js';
 import { AVATAR_KEYS } from '../server/avatars.js';
+import { lastSchoolDays, localDate } from '../server/time.js';
 
 /* Deterministic random numbers so every seed gives the same school. */
 let state = 20261205;
@@ -86,7 +87,7 @@ console.log('  Seeding the database…');
 const cards = [];
 
 transaction(() => {
-  db.exec('DELETE FROM sessions; DELETE FROM notes; DELETE FROM grades; DELETE FROM assessments; DELETE FROM students; DELETE FROM subjects; DELETE FROM classes;');
+  db.exec('DELETE FROM attendance; DELETE FROM sessions; DELETE FROM notes; DELETE FROM grades; DELETE FROM assessments; DELETE FROM students; DELETE FROM subjects; DELETE FROM classes;');
 
   const classIds = CLASSES.map(([name, grade]) =>
     Number(db.prepare('INSERT INTO classes (name, grade) VALUES (?, ?)').run(name, grade).lastInsertRowid));
@@ -113,7 +114,7 @@ transaction(() => {
 
   // Tests: three graded per subject per class (last 80 days), plus upcoming ones.
   const insA = db.prepare('INSERT INTO assessments (class_id, subject_id, title, date, max) VALUES (?, ?, ?, ?, ?)');
-  const insG = db.prepare('INSERT INTO grades (assessment_id, student_id, score) VALUES (?, ?, ?)');
+  const insG = db.prepare('INSERT INTO grades (assessment_id, student_id, score, graded_at) VALUES (?, ?, ?, ?)');
   classIds.forEach((classId) => {
     SUBJECTS.forEach(([subjectName], si) => {
       [-78, -48, -16].forEach((base, k) => {
@@ -122,7 +123,7 @@ transaction(() => {
         students.filter((s) => s.classId === classId).forEach((s) => {
           if (rand() < 0.03) return; // absent
           const raw = s.skill[si] + s.growth * k + between(-2.5, 2.5);
-          insG.run(aid, s.id, Math.max(2, Math.min(20, Math.round(raw * 2) / 2)));
+          insG.run(aid, s.id, Math.max(2, Math.min(20, Math.round(raw * 2) / 2)), `${dayOffset(base + 3)}T16:00:00.000Z`);
         });
       });
     });
@@ -134,14 +135,33 @@ transaction(() => {
   });
 
   // Teacher notes
-  const insN = db.prepare('INSERT INTO notes (student_id, kind, text, author, date) VALUES (?, ?, ?, ?, ?)');
+  const insN = db.prepare('INSERT INTO notes (student_id, kind, text, author, date, created_at) VALUES (?, ?, ?, ?, ?, ?)');
   students.forEach((s) => {
     const n = 1 + Math.floor(rand() * 3);
     for (let i = 0; i < n; i++) {
       const concern = rand() < 0.3;
-      insN.run(s.id, concern ? 'concern' : 'praise', pick(concern ? CONCERN : PRAISE), pick(TEACHERS), dayOffset(-Math.floor(between(1, 60))));
+      const d = dayOffset(-Math.floor(between(1, 60)));
+      insN.run(s.id, concern ? 'concern' : 'praise', pick(concern ? CONCERN : PRAISE), pick(TEACHERS), d, `${d}T12:00:00.000Z`);
     }
   });
+
+  // Attendance for the last 30 school days: mostly on time, some late, a few absences.
+  const insAtt = db.prepare('INSERT INTO attendance (student_id, date, check_in, check_out) VALUES (?, ?, ?, ?)');
+  const at = (ymd, h, m) => { const d = new Date(`${ymd}T00:00:00`); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  const schoolDays = lastSchoolDays(31).filter((d) => d !== localDate()); // today starts empty
+  students.forEach((s) => {
+    const punctual = between(0.75, 0.98);
+    schoolDays.forEach((ymd) => {
+      if (rand() < 0.05) return; // absent
+      const late = rand() > punctual;
+      const inMin = late ? 8 * 60 + 16 + Math.floor(rand() * 25) : 7 * 60 + 35 + Math.floor(rand() * 38);
+      const outMin = 15 * 60 + 30 + Math.floor(rand() * 50);
+      insAtt.run(s.id, ymd, at(ymd, Math.floor(inMin / 60), inMin % 60), at(ymd, Math.floor(outMin / 60), outMin % 60));
+    });
+  });
+
+  // Pretend everyone last visited 3 weeks ago, so the latest grades and notes show as new.
+  db.prepare('UPDATE students SET last_seen_at = ?').run(new Date(Date.now() - 21 * 864e5).toISOString());
 });
 
 /* ---------- Demo login sheets (git-ignored, they contain passcodes) ---------- */

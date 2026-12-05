@@ -56,6 +56,11 @@ const P = {
   camera: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+  close: 'M18 6 6 18M6 6l12 12',
+  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
+  scan: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10',
+  arrow: 'M5 12h14M13 6l6 6-6 6',
 };
 export const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name]}"/></svg>`;
 
@@ -72,7 +77,7 @@ export async function mountShell(active) {
   const session = await api('/api/session');
   const teacher = session.role === 'teacher';
   const links = teacher
-    ? [['teacher', '/teacher', 'Classes', 'book'], ['import', '/teacher/import', 'Import', 'upload'], ['people', '/people', 'Students', 'people']]
+    ? [['teacher', '/teacher', 'Classes', 'book'], ['attendance', '/teacher/attendance', 'Attendance', 'clock'], ['import', '/teacher/import', 'Import', 'upload'], ['people', '/people', 'Students', 'people']]
     : [['home', '/home', 'Home', 'home'], ['people', '/people', 'People', 'people'], ['card', '/card', 'My card', 'card'], ['settings', '/settings', 'Profile', 'settings']];
 
   const side = document.createElement('aside');
@@ -96,6 +101,87 @@ export async function mountShell(active) {
     location.href = teacher ? '/teacher/login' : '/login';
   });
   return session;
+}
+
+/* ---------- Slide-out panel (drawer) ----------
+   Slides in from the right on wide screens, up from the bottom on phones.
+   Esc, the ✕ button or a click on the dimmed page closes it. */
+let closeCurrent = null;
+export function openDrawer({ title, body = '', onClose }) {
+  closeCurrent?.(true);
+  const prev = document.activeElement;
+  const wrap = document.createElement('div');
+  wrap.className = 'drawer-wrap';
+  wrap.innerHTML = `
+    <div class="drawer-backdrop" data-close></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
+      <header class="drawer-head">
+        <h2 id="drawer-title">${esc(title)}</h2>
+        <button type="button" class="btn ghost small icon-btn" data-close aria-label="Close panel">${icon('close')}</button>
+      </header>
+      <div class="drawer-body">${body}</div>
+    </aside>`;
+  document.body.append(wrap);
+  document.body.classList.add('drawer-open');
+  const panel = wrap.querySelector('.drawer');
+  requestAnimationFrame(() => { wrap.classList.add('open'); panel.focus(); });
+
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'Tab') { // keep keyboard focus inside the panel
+      const f = [...panel.querySelectorAll('a[href], button:not([disabled]), input, select, textarea')];
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+      else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  wrap.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
+
+  function close(instant = false) {
+    if (closeCurrent !== close) return;
+    closeCurrent = null;
+    document.removeEventListener('keydown', onKey);
+    wrap.classList.remove('open');
+    document.body.classList.remove('drawer-open');
+    setTimeout(() => wrap.remove(), instant ? 0 : 320);
+    if (!instant) prev?.focus?.();
+    onClose?.();
+  }
+  closeCurrent = close;
+  return { body: wrap.querySelector('.drawer-body'), close };
+}
+
+/** Make links open in the drawer on a normal click (Ctrl/middle-click still opens a new tab). */
+export function drawerLinks(root, selector, open) {
+  root.addEventListener('click', (e) => {
+    const a = e.target.closest(selector);
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    open(a);
+  });
+}
+
+/** Animate a number from 0 to its value (used once, on page load). */
+export function countUp(el, to, ms = 800) {
+  if (to == null || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const start = performance.now();
+  const step = (t) => {
+    const p = Math.min(1, (t - start) / ms);
+    el.textContent = n1(to * (1 - (1 - p) ** 3));
+    if (p < 1) requestAnimationFrame(step); else el.textContent = n1(to);
+  };
+  requestAnimationFrame(step);
+}
+
+export const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
+export function timeAgo(iso) {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : fmtDate(iso.slice(0, 10));
 }
 
 /* ---------- Charts (plain SVG) ---------- */

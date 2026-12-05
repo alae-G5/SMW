@@ -1,4 +1,5 @@
-import { $, $$, api, esc, avatarImg, mountShell, icon } from './core.js';
+import { $, $$, api, esc, avatarImg, mountShell, icon, drawerLinks } from './core.js';
+import { openPublicProfile, openTeacherQuickView } from './quick-view.js';
 
 const session = await mountShell('people');
 const teacher = session.role === 'teacher';
@@ -43,6 +44,12 @@ async function load() {
       </li>`).join('')}</ul>`
     : `<p class="empty">Nobody matches "${esc(q)}". Check the spelling or try a student ID like S-1004.</p>`;
 }
+
+// A normal click opens a slide-out preview; Ctrl+click still opens the full page.
+drawerLinks($('#results'), 'a[href^="/u/"], a[href^="/teacher/student/"]', (a) => {
+  const code = decodeURIComponent(a.getAttribute('href').split('/').pop());
+  if (teacher) openTeacherQuickView(code); else openPublicProfile(code);
+});
 
 $('#q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 180); });
 load();

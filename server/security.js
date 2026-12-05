@@ -67,7 +67,7 @@ export function createSession(res, { role, studentId = null, teacherName = null 
   res.cookie('sid', token, {
     httpOnly: true,       // JavaScript in the page can't read it
     sameSite: 'lax',      // other sites can't use it
-    secure: config.production,
+    secure: config.production || res.req.secure, // https only when the site is on https (e.g. the share link)
     maxAge: ttl,
     path: '/',
   });
@@ -107,11 +107,24 @@ export const teacherApi = (req, res, next) =>
 export const anyUserApi = (req, res, next) =>
   req.session ? next() : res.status(401).json({ error: 'Sign in to continue.' });
 
-/* ---------- Rate limiting: stops people guessing passcodes ---------- */
+/* ---------- Who is this visitor? ----------
+   Behind the free Cloudflare share link every request arrives from this PC
+   (127.0.0.1), so use the visitor's real address Cloudflare passes along —
+   but only when the request really came through the local tunnel. */
+const LOCAL = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+export function clientIp(req) {
+  const cf = req.get('cf-connecting-ip');
+  if (cf && LOCAL.has(req.socket.remoteAddress)) return cf.slice(0, 64);
+  return req.ip;
+}
+
+/* ---------- Rate limiting: stops people guessing passcodes ----------
+   Counts failures (req.fail()). With countAll, every request counts —
+   used to cap how many profiles one visitor can create. */
 const buckets = new Map();
-export function limiter({ max = 8, windowMin = 15 } = {}) {
+export function limiter({ max = 8, windowMin = 15, countAll = false, name = '' } = {}) {
   return (req, res, next) => {
-    const key = `${req.ip}|${req.path}`;
+    const key = `${clientIp(req)}|${name || req.path}`;
     const now = Date.now();
     let b = buckets.get(key);
     if (!b || b.reset < now) {
@@ -120,16 +133,25 @@ export function limiter({ max = 8, windowMin = 15 } = {}) {
     }
     if (b.fails >= max) {
       const mins = Math.ceil((b.reset - now) / 60e3);
-      return res.status(429).json({ error: `Too many wrong tries. Wait ${mins} minute${mins > 1 ? 's' : ''} and try again.` });
+      return res.status(429).json({ error: `Too many tries. Wait ${mins} minute${mins > 1 ? 's' : ''} and try again.` });
     }
+    if (countAll) b.fails += 1;
     req.fail = () => { b.fails += 1; };
     next();
   };
 }
 
-/** Rejects POST/PUT/PATCH/DELETE that are not JSON — blocks cross-site form attacks. */
+/* ---------- Housekeeping: forget expired lockouts and sign-ins ---------- */
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, b] of buckets) if (b.reset < now) buckets.delete(k);
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
+}, 10 * 60e3).unref();
+
+/** Rejects POST/PUT/PATCH that are not JSON — blocks cross-site form attacks.
+    DELETE has no body; browsers never send it cross-site without permission. */
 export function jsonOnly(req, res, next) {
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.path.startsWith('/api/')) {
+  if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.path.startsWith('/api/')) {
     if (!req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
   }
   next();

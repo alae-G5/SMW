@@ -1,5 +1,5 @@
 import { $, $$, api, esc, avatarImg, mountShell, toast } from './core.js';
-import { summaryPanel, subjectsPanel, latestPanel, upcomingPanel, notesPanel, stylePanel } from './report-view.js';
+import { summaryPanel, subjectsPanel, latestPanel, upcomingPanel, notesPanel, stylePanel, attendancePanel } from './report-view.js';
 import { mountCard } from './card-actions.js';
 
 await mountShell('people');
@@ -43,7 +43,8 @@ async function render() {
       <div class="span-5">${upcomingPanel(r)}</div>
       <div class="span-7">${latestPanel(r)}</div>
       <div class="span-5">${stylePanel(p.style)}</div>
-      <div class="span-12">${notesPanel(r, { onDelete: true })}</div>
+      <div class="span-7">${notesPanel(r, { onDelete: true })}</div>
+      <div class="span-5">${attendancePanel(r.attendance, { you: false })}</div>
     </div>`;
 
   $('#show-card').onclick = async (e) => {

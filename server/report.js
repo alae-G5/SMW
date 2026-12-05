@@ -3,11 +3,12 @@
 //   fullReport():    what the student, their parents and teachers see.
 import { db } from './db.js';
 import { describeStyle } from './style.js';
+import { localDate, isWeekend, isLate, lastSchoolDays } from './time.js';
 
 const round1 = (n) => (n == null ? null : Math.round(n * 10) / 10);
 const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
 const on20 = (score, max) => (score / max) * 20;
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => localDate();
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
 
 const GENDER_LABEL = { female: 'Girl', male: 'Boy', unsaid: 'Prefers not to say' };
@@ -34,6 +35,37 @@ export function publicProfile(s) {
     favSubjectId: s.fav_subject_id,
     about: s.about,
     style: describeStyle(JSON.parse(s.style)),
+  };
+}
+
+/** Attendance over the last 20 school days, today's status and the on-time streak. */
+export function attendanceSummary(studentId) {
+  const now = today();
+  const days = lastSchoolDays(20);
+  const rows = db.prepare('SELECT date, check_in, check_out FROM attendance WHERE student_id = ? AND date >= ?')
+    .all(studentId, days[0]);
+  const byDate = Object.fromEntries(rows.map((r) => [r.date, r]));
+  const strip = days.map((date) => {
+    const r = byDate[date];
+    if (!r) return { date, status: date === now ? 'pending' : 'absent' };
+    return { date, status: isLate(r.check_in) ? 'late' : 'on-time', checkIn: r.check_in, checkOut: r.check_out };
+  });
+  const counted = strip.filter((d) => d.status !== 'pending');
+  let streak = 0;
+  for (let i = counted.length - 1; i >= 0 && counted[i].status === 'on-time'; i--) streak += 1;
+  const t = byDate[now];
+  return {
+    today: {
+      schoolDay: !isWeekend(now),
+      checkIn: t?.check_in || null,
+      checkOut: t?.check_out || null,
+      late: t ? isLate(t.check_in) : false,
+    },
+    days: strip,
+    present: counted.filter((d) => d.status !== 'absent').length,
+    late: counted.filter((d) => d.status === 'late').length,
+    total: counted.length,
+    streak,
   };
 }
 
@@ -126,6 +158,7 @@ export function fullReport(s) {
     upcoming,
     notes,
     praiseCount: notes.filter((n) => n.kind === 'praise').length,
+    attendance: attendanceSummary(s.id),
     daysSinceConcern: lastConcern ? daysBetween(lastConcern, now) : null,
     buddies,
     plan: focus

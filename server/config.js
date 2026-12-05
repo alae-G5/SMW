@@ -23,4 +23,6 @@ export const config = {
   schoolCode: process.env.SCHOOL_CODE,
   pepper: process.env.SECRET_PEPPER,
   production: process.env.NODE_ENV === 'production',
+  // Students checking in after this time (24h, local) are marked late.
+  schoolStart: /^\d{2}:\d{2}$/.test(process.env.SCHOOL_START || '') ? process.env.SCHOOL_START : '08:15',
 };
