@@ -1,0 +1,23 @@
+# One-click setup for Render (https://render.com).
+# Render reads this file, installs the project and starts it.
+services:
+  - type: web
+    name: smw-classbook
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node scripts/start.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      # Random secret, made by Render. Never shown on GitHub.
+      - key: SECRET_PEPPER
+        generateValue: true
+      # Render asks you to type these two when you deploy:
+      - key: TEACHER_CODE
+        sync: false
+      - key: SCHOOL_CODE
+        sync: false

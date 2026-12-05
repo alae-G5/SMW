@@ -19,7 +19,9 @@ import { AVATAR_KEYS, avatarSvg } from './avatars.js';
 import { studentRow, publicProfile, fullReport, today } from './report.js';
 
 const app = express();
-app.set('trust proxy', 'loopback');
+// Online, the host's proxy sits in front of the app: trust it so each visitor's
+// real IP is used for the "too many wrong passcodes" limit.
+app.set('trust proxy', config.production ? 1 : 'loopback');
 app.disable('x-powered-by');
 
 app.use(helmet({

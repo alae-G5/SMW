@@ -17,7 +17,8 @@ if (missing.length) {
 
 export const config = {
   port: Number(process.env.PORT) || 3000,
-  publicUrl: (process.env.PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, ''),
+  // Render sets RENDER_EXTERNAL_URL to the site's https address automatically.
+  publicUrl: (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000').replace(/\/$/, ''),
   teacherCode: process.env.TEACHER_CODE,
   schoolCode: process.env.SCHOOL_CODE,
   pepper: process.env.SECRET_PEPPER,
