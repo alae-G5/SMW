@@ -11,7 +11,9 @@ export function attendanceStrip(a) {
 
 export function attendancePanel(a, { you = true } = {}) {
   const t = a.today;
-  const todayLine = !t.schoolDay
+  const todayLine = t.absent
+    ? `Marked <span class="tag red">Absent</span> today.`
+    : !t.schoolDay && !t.checkIn
     ? 'No school today.'
     : t.checkIn
       ? `Checked in at <b>${fmtTime(t.checkIn)}</b>${t.late ? ' <span class="tag amber">Late</span>' : ''}${t.checkOut ? ` · out at <b>${fmtTime(t.checkOut)}</b>` : ''}`

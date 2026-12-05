@@ -17,7 +17,7 @@ import {
 import { QUIZ, validateAnswers } from './style.js';
 import { AVATAR_KEYS, avatarSvg } from './avatars.js';
 import { studentRow, publicProfile, fullReport, today } from './report.js';
-import { isLate, isWeekend } from './time.js';
+import { isWeekend, statusOf } from './time.js';
 
 const app = express();
 // Online, the host's proxy sits in front of the app: trust it so each visitor's
@@ -507,11 +507,13 @@ function findStudentFromScan(text) {
 function attendanceView(studentId, day) {
   const s = studentRow('id', studentId);
   const r = attendanceRow.get(studentId, day);
+  const status = statusOf(r);
   return {
     student: { code: s.code, name: s.name, avatar: s.avatar, className: s.class_name },
-    checkIn: r?.check_in || null,
+    status, // null | 'on-time' | 'late' | 'absent'
+    checkIn: status && status !== 'absent' ? r.check_in : null,
     checkOut: r?.check_out || null,
-    late: r ? isLate(r.check_in) : false,
+    late: status === 'late',
   };
 }
 
@@ -525,8 +527,11 @@ app.post('/api/teacher/attendance/scan', teacherApi, limiter({ max: 60, windowMi
   const now = new Date().toISOString();
   const r = attendanceRow.get(found.id, day);
   let action;
-  if (!r) {
-    db.prepare('INSERT INTO attendance (student_id, date, check_in) VALUES (?, ?, ?)').run(found.id, day, now);
+  if (!r || r.status === 'absent') {
+    // New arrival — or a student marked absent who shows up after all.
+    db.prepare(`INSERT INTO attendance (student_id, date, check_in, status) VALUES (?, ?, ?, NULL)
+      ON CONFLICT (student_id, date) DO UPDATE SET check_in = excluded.check_in, check_out = NULL, status = NULL`)
+      .run(found.id, day, now);
     action = 'in';
   } else if (!r.check_out) {
     // Ignore a double scan within 2 minutes of checking in.
@@ -539,17 +544,23 @@ app.post('/api/teacher/attendance/scan', teacherApi, limiter({ max: 60, windowMi
   res.json({ action, ...attendanceView(found.id, day) });
 });
 
+// Roll call without cards: the teacher taps Present / Late / Absent.
+// Also: 'out' (check out now) and 'clear' (remove today's record).
 app.post('/api/teacher/attendance/mark', teacherApi, (req, res) => {
   const s = studentRow('code', String(req.body.code || ''));
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
   const day = today();
   const now = new Date().toISOString();
   const r = attendanceRow.get(s.id, day);
-  if (req.body.action === 'in' && !r) {
-    db.prepare('INSERT INTO attendance (student_id, date, check_in) VALUES (?, ?, ?)').run(s.id, day, now);
-  } else if (req.body.action === 'out' && r && !r.check_out) {
+  const action = req.body.action;
+  if (['present', 'late', 'absent'].includes(action)) {
+    db.prepare(`INSERT INTO attendance (student_id, date, check_in, status) VALUES (?, ?, ?, ?)
+      ON CONFLICT (student_id, date) DO UPDATE SET status = excluded.status,
+        check_out = CASE WHEN excluded.status = 'absent' THEN NULL ELSE check_out END`)
+      .run(s.id, day, now, action);
+  } else if (action === 'out' && r && r.status !== 'absent' && !r.check_out) {
     db.prepare('UPDATE attendance SET check_out = ? WHERE student_id = ? AND date = ?').run(now, s.id, day);
-  } else if (req.body.action === 'clear') {
+  } else if (action === 'clear') {
     db.prepare('DELETE FROM attendance WHERE student_id = ? AND date = ?').run(s.id, day);
   } else {
     return res.status(400).json({ error: 'That change isn\'t possible right now.' });
@@ -557,19 +568,40 @@ app.post('/api/teacher/attendance/mark', teacherApi, (req, res) => {
   res.json({ ok: true, ...attendanceView(s.id, day) });
 });
 
+// "Mark everyone present": everyone in the class without a mark today becomes present.
+app.post('/api/teacher/attendance/all-present', teacherApi, (req, res) => {
+  const cls = db.prepare('SELECT id FROM classes WHERE id = ?').get(Number(req.body.classId));
+  if (!cls) return res.status(404).json({ error: 'That class doesn\'t exist.' });
+  const r = db.prepare(`
+    INSERT INTO attendance (student_id, date, check_in, status)
+    SELECT id, ?, ?, 'present' FROM students WHERE class_id = ?
+    ON CONFLICT (student_id, date) DO NOTHING`).run(today(), new Date().toISOString(), cls.id);
+  res.json({ ok: true, marked: Number(r.changes) });
+});
+
 app.get('/api/teacher/attendance', teacherApi, (req, res) => {
   const classes = db.prepare('SELECT id, name FROM classes ORDER BY grade, name').all();
   const classId = Number(req.query.class) || classes[0]?.id;
   const day = today();
   const rows = db.prepare(`
-    SELECT s.code, s.name, s.avatar, a.check_in, a.check_out FROM students s
+    SELECT s.code, s.name, s.avatar, a.check_in, a.check_out, a.status AS mark FROM students s
     LEFT JOIN attendance a ON a.student_id = s.id AND a.date = ?
     WHERE s.class_id = ? ORDER BY s.name`).all(day, classId)
-    .map((r) => ({ ...r, late: r.check_in ? isLate(r.check_in) : false }));
+    .map((r) => {
+      const status = r.check_in ? statusOf({ check_in: r.check_in, status: r.mark }) : null;
+      return {
+        code: r.code, name: r.name, avatar: r.avatar, status,
+        checkIn: status && status !== 'absent' ? r.check_in : null,
+        checkOut: r.check_out,
+        byScan: !r.mark, // true = came from a card scan, so the time is meaningful
+      };
+    });
   res.json({
     classes, classId, date: day, schoolDay: !isWeekend(day), schoolStart: config.schoolStart, rows,
-    present: rows.filter((r) => r.check_in).length,
-    late: rows.filter((r) => r.late).length,
+    present: rows.filter((r) => r.status === 'on-time' || r.status === 'late').length,
+    late: rows.filter((r) => r.status === 'late').length,
+    absent: rows.filter((r) => r.status === 'absent').length,
+    unmarked: rows.filter((r) => !r.status).length,
   });
 });
 

@@ -118,30 +118,45 @@ $('#manual').addEventListener('submit', (e) => {
 async function loadList() {
   const d = await api(`/api/teacher/attendance${classId ? `?class=${classId}` : ''}`);
   classId = d.classId;
-  const absent = d.rows.length - d.present;
+  const subline = (r) => {
+    if (!r.status) return 'Not marked yet';
+    if (r.status === 'absent') return 'Marked absent';
+    const how = r.byScan ? `Card scanned ${fmtTime(r.checkIn)}` : 'Marked by teacher';
+    return r.checkOut ? `${how} · Out ${fmtTime(r.checkOut)}` : how;
+  };
+  // Roll-call buttons: the current mark is highlighted. 'on-time' shows as Present.
+  const choice = (r, value, label) => {
+    const current = r.status === 'on-time' ? 'present' : r.status;
+    return `<button type="button" class="seg-btn ${value} ${current === value ? 'on' : ''}" data-mark="${value}" data-code="${esc(r.code)}" aria-pressed="${current === value}">${label}</button>`;
+  };
+
   $('#list').innerHTML = `
     <div class="panel-head" style="flex-wrap:wrap">
-      <h2>Today, ${new Date(`${d.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
+      <h2>Roll call · ${new Date(`${d.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
       <select class="input" id="cls" aria-label="Class" style="width:auto;min-height:36px;padding:4px 10px">
         ${d.classes.map((c) => `<option value="${c.id}" ${c.id === d.classId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
       </select>
     </div>
-    ${d.schoolDay ? '' : '<p class="faint" style="margin-bottom:12px">It\'s the weekend, but you can still record attendance.</p>'}
-    <div class="stat-row" style="margin-bottom:16px">
+    <p class="faint" style="margin-bottom:14px">No phones needed: tap Present, Late or Absent for each student. Cards scanned at the door fill in by themselves.${d.schoolDay ? '' : ' (It\'s the weekend, but you can still practise.)'}</p>
+    <div class="stat-row" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px">
       <div class="stat"><b class="tone-good">${d.present}</b><span>present</span></div>
-      <div class="stat"><b>${d.late}</b><span>late (after ${esc(d.schoolStart)})</span></div>
-      <div class="stat"><b class="${absent ? 'tone-low' : ''}">${absent}</b><span>not here yet</span></div>
+      <div class="stat"><b>${d.late}</b><span>late</span></div>
+      <div class="stat"><b class="${d.absent ? 'tone-low' : ''}">${d.absent}</b><span>absent</span></div>
+      <div class="stat"><b>${d.unmarked}</b><span>not marked</span></div>
     </div>
-    <ul class="list">${d.rows.map((r) => `<li>
+    ${d.unmarked ? `<div class="row" style="margin-bottom:12px"><button class="btn small" id="all-present">Mark the other ${d.unmarked} present</button></div>` : ''}
+    <ul class="list roll">${d.rows.map((r) => `<li>
       ${avatarImg(r.avatar, 'sm')}
       <div class="grow">
         <a href="/teacher/student/${esc(r.code)}" style="font-weight:600;color:var(--ink);text-decoration:none">${esc(r.name)}</a>
-        <p class="faint">${r.check_in ? `In ${fmtTime(r.check_in)}${r.check_out ? ` · Out ${fmtTime(r.check_out)}` : ''}` : 'Not checked in'}</p>
+        <p class="faint">${subline(r)}</p>
       </div>
-      ${r.check_in ? (r.late ? '<span class="tag amber">Late</span>' : '<span class="tag green">On time</span>') : '<span class="tag red">Not in yet</span>'}
-      ${!r.check_in
-        ? `<button class="btn ghost small" data-mark="in" data-code="${esc(r.code)}">Check in</button>`
-        : !r.check_out ? `<button class="btn ghost small" data-mark="out" data-code="${esc(r.code)}">Check out</button>` : ''}
+      <div class="seg" role="group" aria-label="Attendance for ${esc(r.name)}">
+        ${choice(r, 'present', 'Present')}${choice(r, 'late', 'Late')}${choice(r, 'absent', 'Absent')}
+      </div>
+      ${r.status && r.status !== 'absent' && !r.checkOut
+        ? `<button class="btn ghost small" data-mark="out" data-code="${esc(r.code)}" title="Record that ${esc(r.name)} left">Out</button>`
+        : '<span class="out-spacer"></span>'}
     </li>`).join('')}</ul>`;
 
   $('#cls').onchange = (e) => {
@@ -149,11 +164,20 @@ async function loadList() {
     history.replaceState(null, '', `?class=${classId}`);
     loadList();
   };
+  $('#all-present')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await api('/api/teacher/attendance/all-present', { method: 'POST', body: { classId } });
+      toast(`${r.marked} student${r.marked === 1 ? '' : 's'} marked present.`);
+      loadList();
+    } catch (err) { toast(err.message); e.target.disabled = false; }
+  });
   $$('[data-mark]').forEach((b) => b.addEventListener('click', async () => {
+    // Tapping the mark that's already on removes it (undo a mistake).
+    const action = b.classList.contains('on') ? 'clear' : b.dataset.mark;
     b.disabled = true;
     try {
-      const r = await api('/api/teacher/attendance/mark', { method: 'POST', body: { code: b.dataset.code, action: b.dataset.mark } });
-      showResult({ ...r, action: b.dataset.mark });
+      await api('/api/teacher/attendance/mark', { method: 'POST', body: { code: b.dataset.code, action } });
       loadList();
     } catch (err) { toast(err.message); b.disabled = false; }
   }));

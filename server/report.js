@@ -3,7 +3,7 @@
 //   fullReport():    what the student, their parents and teachers see.
 import { db } from './db.js';
 import { describeStyle } from './style.js';
-import { localDate, isWeekend, isLate, lastSchoolDays } from './time.js';
+import { localDate, isWeekend, statusOf, lastSchoolDays } from './time.js';
 
 const round1 = (n) => (n == null ? null : Math.round(n * 10) / 10);
 const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
@@ -42,24 +42,27 @@ export function publicProfile(s) {
 export function attendanceSummary(studentId) {
   const now = today();
   const days = lastSchoolDays(20);
-  const rows = db.prepare('SELECT date, check_in, check_out FROM attendance WHERE student_id = ? AND date >= ?')
+  const rows = db.prepare('SELECT date, check_in, check_out, status FROM attendance WHERE student_id = ? AND date >= ?')
     .all(studentId, days[0]);
   const byDate = Object.fromEntries(rows.map((r) => [r.date, r]));
   const strip = days.map((date) => {
     const r = byDate[date];
     if (!r) return { date, status: date === now ? 'pending' : 'absent' };
-    return { date, status: isLate(r.check_in) ? 'late' : 'on-time', checkIn: r.check_in, checkOut: r.check_out };
+    const status = statusOf(r);
+    return { date, status, checkIn: status === 'absent' ? null : r.check_in, checkOut: r.check_out };
   });
   const counted = strip.filter((d) => d.status !== 'pending');
   let streak = 0;
   for (let i = counted.length - 1; i >= 0 && counted[i].status === 'on-time'; i--) streak += 1;
   const t = byDate[now];
+  const tStatus = statusOf(t);
   return {
     today: {
       schoolDay: !isWeekend(now),
-      checkIn: t?.check_in || null,
+      absent: tStatus === 'absent',
+      checkIn: t && tStatus !== 'absent' ? t.check_in : null,
       checkOut: t?.check_out || null,
-      late: t ? isLate(t.check_in) : false,
+      late: tStatus === 'late',
     },
     days: strip,
     present: counted.filter((d) => d.status !== 'absent').length,

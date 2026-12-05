@@ -403,6 +403,24 @@ body.drawer-open { overflow: hidden; }
 .legend i.late { background: var(--marker); }
 .legend i.absent { background: transparent; box-shadow: inset 0 0 0 2px var(--red); }
 
+/* Roll call: Present / Late / Absent segmented buttons */
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--rule-2); flex: none; }
+.seg-btn {
+  border: 0; background: transparent; color: var(--ink-2); font: 600 0.82rem var(--sans);
+  padding: 6px 11px; border-radius: 999px; cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.seg-btn:hover { color: var(--ink); background: var(--field); }
+.seg-btn.on.present { background: var(--btn-bg); color: #fff; }
+.seg-btn.on.late { background: var(--marker); color: #17201B; }
+.seg-btn.on.absent { background: var(--danger-bg); color: #fff; }
+.seg-btn:disabled { opacity: 0.6; }
+.out-spacer { width: 52px; flex: none; }
+@media (max-width: 640px) {
+  .roll > li { flex-wrap: wrap; }
+  .roll .seg { margin-left: 50px; }
+  .out-spacer { display: none; }
+}
+
 .scan-result {
   display: flex; gap: 16px; align-items: center; padding: 18px; border-radius: var(--r-lg);
   background: var(--mint); border: 1px solid transparent;

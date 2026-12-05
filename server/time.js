@@ -19,6 +19,16 @@ export function isWeekend(ymd) {
 /** Checked in after the school start time? */
 export const isLate = (iso) => localHM(new Date(iso)) > config.schoolStart;
 
+/** 'on-time' | 'late' | 'absent' for one attendance row (null = no row).
+    A teacher's roll-call mark wins over the scan time. */
+export function statusOf(r) {
+  if (!r) return null;
+  if (r.status === 'absent') return 'absent';
+  if (r.status === 'late') return 'late';
+  if (r.status === 'present') return 'on-time';
+  return isLate(r.check_in) ? 'late' : 'on-time';
+}
+
 /** The last `n` school days (Mon–Fri) up to and including today, oldest first. */
 export function lastSchoolDays(n, from = new Date()) {
   const days = [];
