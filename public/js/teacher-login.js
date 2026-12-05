@@ -1,6 +1,8 @@
-import { $, api, LOGO } from './core.js';
+import { $, api, LOGO, themeToggle } from './core.js';
 
 $('#brand').insertAdjacentHTML('afterbegin', LOGO);
+$('.top nav').insertAdjacentHTML('afterbegin', themeToggle(false).replace('theme-toggle', 'theme-toggle icon-btn'));
+window.classbookTheme?.sync();
 const form = $('#form');
 const err = $('.error', form);
 

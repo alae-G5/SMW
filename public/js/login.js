@@ -1,6 +1,8 @@
-import { $, api, icon, LOGO } from './core.js';
+import { $, api, icon, LOGO, themeToggle } from './core.js';
 
 $('#brand').insertAdjacentHTML('afterbegin', LOGO);
+$('.top nav').insertAdjacentHTML('afterbegin', themeToggle(false).replace('theme-toggle', 'theme-toggle icon-btn'));
+window.classbookTheme?.sync();
 $('#t-pass').innerHTML = `${icon('key')}Passcode`;
 $('#t-scan').innerHTML = `${icon('camera')}Scan card`;
 

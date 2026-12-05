@@ -1,7 +1,9 @@
-import { $, api, esc, idCard, downloadQr, icon, LOGO } from './core.js';
+import { $, api, esc, idCard, downloadQr, icon, LOGO, themeToggle } from './core.js';
 import { avatarPicker, bindAvatarUpload, genderChoices, subjectSelect, quizFields, readQuiz, checked } from './profile-form.js';
 
 $('#brand').insertAdjacentHTML('afterbegin', LOGO);
+$('.top nav').insertAdjacentHTML('afterbegin', themeToggle(false).replace('theme-toggle', 'theme-toggle icon-btn'));
+window.classbookTheme?.sync();
 const app = $('#app');
 const opts = await api('/api/join/options');
 const data = { quiz: {} };

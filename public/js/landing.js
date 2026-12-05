@@ -1,6 +1,8 @@
-import { $, idCard, icon, LOGO } from './core.js';
+import { $, idCard, icon, LOGO, themeToggle } from './core.js';
 
 $('#brand').insertAdjacentHTML('afterbegin', LOGO);
+$('.top nav').insertAdjacentHTML('afterbegin', themeToggle(false).replace('theme-toggle', 'theme-toggle icon-btn'));
+window.classbookTheme?.sync();
 $('#ic-camera').innerHTML = icon('camera');
 $('#ic-key').innerHTML = icon('key');
 $('#ic-people').innerHTML = icon('people');

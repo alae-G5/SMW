@@ -53,6 +53,8 @@ const appPage = (script, title) => (_req, res) => res.type('html').send(`<!docty
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} · Classbook</title>
+  <meta name="color-scheme" content="light dark">
+  <script src="/assets/js/theme.js"></script>
   <link rel="icon" href="/assets/img/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
