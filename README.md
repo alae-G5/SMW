@@ -1,5 +1,7 @@
 # Classbook
 
+![Student home page](docs/screenshots/04-home.png)
+
 A school portal built around a student card. Students and parents sign in by scanning the card's QR code or typing its passcode, then see grades, teacher notes, upcoming tests, a study plan, and their study style. Teachers use a secret code to grade classes by hand or import Excel files.
 
 ## Run it
