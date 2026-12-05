@@ -9,7 +9,7 @@ import QRCode from 'qrcode';
 import { config, ROOT } from './config.js';
 import { db, transaction } from './db.js';
 import {
-  newCard, decrypt, passcodeHash, qrHash, qrUrl, safeEqual,
+  newCard, decrypt, passcodeHash, qrHash, safeEqual,
   createSession, destroySession, loadSession, endStudentSessions,
   isStudent, isTeacher, studentPage, teacherPage, studentApi, teacherApi, anyUserApi,
   limiter, jsonOnly,
@@ -93,8 +93,15 @@ function validAvatar(a) {
   return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length < 550_000;
 }
 
-async function cardFor(student, passcode, qrToken) {
-  const url = qrUrl(qrToken);
+// The QR code points at the address the site is being used from (localhost,
+// a Cloudflare share link, …). Online hosting uses the fixed PUBLIC_URL instead.
+function originOf(req) {
+  if (config.production) return config.publicUrl;
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+async function cardFor(student, passcode, qrToken, origin = config.publicUrl) {
+  const url = `${origin}/k/${qrToken}`;
   const qrSvg = await QRCode.toString(url, {
     type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#17201B', light: '#0000' },
   });
@@ -104,13 +111,13 @@ async function cardFor(student, passcode, qrToken) {
   };
 }
 
-async function resetCard(studentId) {
+async function resetCard(studentId, origin) {
   const card = newCard();
   const c = card.columns;
   db.prepare('UPDATE students SET passcode_hash = ?, passcode_enc = ?, qr_hash = ?, qr_enc = ? WHERE id = ?')
     .run(c.passcode_hash, c.passcode_enc, c.qr_hash, c.qr_enc, studentId);
   endStudentSessions(studentId); // old card and old logins stop working
-  return cardFor(studentRow('id', studentId), card.passcode, card.qrToken);
+  return cardFor(studentRow('id', studentId), card.passcode, card.qrToken, origin);
 }
 
 const home = (req) => (isTeacher(req) ? '/teacher' : isStudent(req) ? '/home' : null);
@@ -226,7 +233,7 @@ app.post('/api/join', limiter({ max: 10 }), async (req, res) => {
         c.passcode_hash, c.passcode_enc, c.qr_hash, c.qr_enc).lastInsertRowid;
   });
   createSession(res, { role: 'student', studentId: Number(id) });
-  res.json({ ok: true, card: await cardFor(studentRow('id', Number(id)), card.passcode, card.qrToken) });
+  res.json({ ok: true, card: await cardFor(studentRow('id', Number(id)), card.passcode, card.qrToken, originOf(req)) });
 });
 
 /* ================================================================
@@ -259,11 +266,11 @@ app.patch('/api/me', studentApi, (req, res) => {
 
 app.get('/api/me/card', studentApi, async (req, res) => {
   const s = studentRow('id', req.session.student_id);
-  res.json(await cardFor(s, decrypt(s.passcode_enc), decrypt(s.qr_enc)));
+  res.json(await cardFor(s, decrypt(s.passcode_enc), decrypt(s.qr_enc), originOf(req)));
 });
 
 app.post('/api/me/card/reset', studentApi, async (req, res) => {
-  const card = await resetCard(req.session.student_id);
+  const card = await resetCard(req.session.student_id, originOf(req));
   createSession(res, { role: 'student', studentId: req.session.student_id }); // keep this device signed in
   res.json(card);
 });
@@ -441,13 +448,13 @@ app.delete('/api/teacher/notes/:id', teacherApi, (req, res) => {
 app.get('/api/teacher/student/:code/card', teacherApi, async (req, res) => {
   const s = studentRow('code', req.params.code);
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
-  res.json(await cardFor(s, decrypt(s.passcode_enc), decrypt(s.qr_enc)));
+  res.json(await cardFor(s, decrypt(s.passcode_enc), decrypt(s.qr_enc), originOf(req)));
 });
 
 app.post('/api/teacher/student/:code/card/reset', teacherApi, async (req, res) => {
   const s = studentRow('code', req.params.code);
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
-  res.json(await resetCard(s.id));
+  res.json(await resetCard(s.id, originOf(req)));
 });
 
 /* ---------------- Fallbacks ---------------- */

@@ -11,7 +11,8 @@
     "setup": "node scripts/setup.js",
     "seed": "node scripts/seed.js",
     "start": "node server/app.js",
-    "dev": "node --watch server/app.js"
+    "dev": "node --watch server/app.js",
+    "share": "cloudflared tunnel --url http://localhost:3000"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

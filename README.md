@@ -65,6 +65,16 @@ git push -u origin main
 
 Check with `git status` before committing: `.env` and `data/` must **not** be listed.
 
+## Sharing it for free (no account, no card)
+
+With the site running (`npm start`), open a second terminal and run:
+
+```bash
+npm run share
+```
+
+This uses Cloudflare's free quick tunnel (install once with `winget install Cloudflare.cloudflared`). It prints an address like `https://some-random-words.trycloudflare.com` that anyone can open from any phone, and phone cameras can scan QR codes because it's `https`. It works only while your PC and both terminals are running, and the address changes every time. QR codes always point at the address you're using.
+
 ## Putting it online
 
 GitHub Pages only serves static files, but Classbook needs its server. Free hosts that run Node include Render and Railway. Set the same variables from `.env` in the host's "Environment" settings, plus `NODE_ENV=production` and `PUBLIC_URL=https://your-site-address`. Phone cameras only work on `https://` addresses (or `localhost`).
