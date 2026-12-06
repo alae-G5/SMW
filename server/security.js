@@ -59,11 +59,11 @@ export function safeEqual(a, b) {
 
 /* ---------- Sessions (random token in an httpOnly cookie) ---------- */
 const HOURS = 3600e3;
-export function createSession(res, { role, studentId = null, teacherName = null }) {
+export function createSession(res, { role, studentId = null, teacherName = null, teacherId = null, isAdmin = false }) {
   const token = crypto.randomBytes(32).toString('base64url');
   const ttl = role === 'teacher' ? 12 * HOURS : 30 * 24 * HOURS;
-  db.prepare('INSERT INTO sessions (token_hash, role, student_id, teacher_name, expires_at) VALUES (?, ?, ?, ?, ?)')
-    .run(hmac(`sid:${token}`), role, studentId, teacherName, Date.now() + ttl);
+  db.prepare('INSERT INTO sessions (token_hash, role, student_id, teacher_name, teacher_id, is_admin, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(hmac(`sid:${token}`), role, studentId, teacherName, teacherId, isAdmin ? 1 : 0, Date.now() + ttl);
   res.cookie('sid', token, {
     httpOnly: true,       // JavaScript in the page can't read it
     sameSite: 'lax',      // other sites can't use it
@@ -84,10 +84,31 @@ export function loadSession(req, _res, next) {
   if (token) {
     const s = db.prepare('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?')
       .get(hmac(`sid:${token}`), Date.now());
-    if (s) req.session = s;
+    if (s && s.role === 'teacher') {
+      // Who exactly is this teacher? (The head teacher signs in with the admin code.)
+      if (s.is_admin) {
+        req.session = s;
+        req.teacher = { id: null, name: s.teacher_name, isAdmin: true, subjects: [] };
+      } else {
+        const t = s.teacher_id && db.prepare('SELECT * FROM teachers WHERE id = ? AND active = 1').get(s.teacher_id);
+        if (t) {
+          req.session = s;
+          req.teacher = { id: t.id, name: t.name, isAdmin: false, subjects: JSON.parse(t.subjects) };
+        }
+      }
+    } else if (s) req.session = s;
   }
   next();
 }
+
+/* ---------- Teacher accounts ---------- */
+export const teacherPasscodeHash = (s) => hmac(`tpass:${normalizePasscode(s)}`);
+export function endTeacherSessions(teacherId) {
+  db.prepare("DELETE FROM sessions WHERE role = 'teacher' AND teacher_id = ?").run(teacherId);
+}
+/** May this teacher change grades / homework in this subject? (Admin and "all subjects" teachers: yes.) */
+export const canTeach = (req, subjectId) =>
+  !!req.teacher && (req.teacher.isAdmin || !req.teacher.subjects.length || req.teacher.subjects.includes(Number(subjectId)));
 
 /** Ends every session of a student (used when their card is reset). */
 export function endStudentSessions(studentId) {
@@ -102,6 +123,9 @@ export const studentPage = (req, res, next) => (isStudent(req) ? next() : res.re
 export const teacherPage = (req, res, next) => (isTeacher(req) ? next() : res.redirect('/teacher/login'));
 export const studentApi = (req, res, next) =>
   isStudent(req) ? next() : res.status(401).json({ error: 'Sign in with your card to continue.' });
+export const adminPage = (req, res, next) => (req.teacher?.isAdmin ? next() : res.redirect('/teacher'));
+export const adminApi = (req, res, next) =>
+  req.teacher?.isAdmin ? next() : res.status(403).json({ error: 'Only the head teacher can do this.' });
 export const teacherApi = (req, res, next) =>
   isTeacher(req) ? next() : res.status(403).json({ error: 'Only teachers can do this.' });
 export const anyUserApi = (req, res, next) =>

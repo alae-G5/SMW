@@ -10,7 +10,8 @@ import crypto from 'node:crypto';
 import { config, ROOT } from './config.js';
 import { db, transaction } from './db.js';
 import {
-  newCard, decrypt, passcodeHash, qrHash, safeEqual,
+  newCard, newPasscode, encrypt, decrypt, passcodeHash, qrHash, safeEqual,
+  teacherPasscodeHash, endTeacherSessions, canTeach, adminPage, adminApi,
   createSession, destroySession, loadSession, endStudentSessions,
   isStudent, isTeacher, studentPage, teacherPage, studentApi, teacherApi, anyUserApi,
   limiter, jsonOnly, clientIp,
@@ -90,6 +91,10 @@ const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, m
 const GENDERS = ['female', 'male', 'unsaid'];
 // A short, one-way fingerprint of the visitor's network (never the address itself).
 const ipTag = (req) => crypto.createHash('sha256').update(`${config.pepper}|${clientIp(req)}`).digest('hex').slice(0, 16);
+/** Activity log: who did what (shown to the head teacher). */
+const log = (req, action, detail = '') => db.prepare('INSERT INTO activity (at, teacher_id, teacher_name, action, detail) VALUES (?, ?, ?, ?, ?)')
+  .run(new Date().toISOString(), req.teacher?.id ?? null, req.teacher?.name ?? '?', action, String(detail).slice(0, 300));
+const NO_SUBJECT = 'You can only change grades and homework in your own subjects.';
 // "Sara  BÉNALI" and "sara benali" count as the same name.
 const sameName = (n) => String(n).normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -145,6 +150,7 @@ app.get('/u/:code', (req, res, next) => {
   next();
 }, studentPage, appPage('profile', 'Profile'));
 app.get('/card', studentPage, appPage('card', 'My card'));
+app.get('/homework', studentPage, appPage('homework', 'Homework'));
 app.get('/settings', studentPage, appPage('settings', 'Edit profile'));
 
 app.get('/teacher/login', (req, res, next) => (isTeacher(req) ? res.redirect('/teacher') : next()), view('teacher-login'));
@@ -153,6 +159,8 @@ app.get('/teacher/class/:id', teacherPage, appPage('teacher-class', 'Gradebook')
 app.get('/teacher/student/:code', teacherPage, appPage('teacher-student', 'Student'));
 app.get('/teacher/import', teacherPage, appPage('teacher-import', 'Import grades'));
 app.get('/teacher/attendance', teacherPage, appPage('teacher-attendance', 'Attendance'));
+app.get('/teacher/homework', teacherPage, appPage('teacher-homework', 'Homework'));
+app.get('/teacher/staff', teacherPage, adminPage, appPage('teacher-staff', 'Staff'));
 
 // Scanning a card with a phone camera opens this link and signs the student in.
 app.get('/k/:token', limiter({ max: 20 }), (req, res) => {
@@ -166,7 +174,11 @@ app.get('/k/:token', limiter({ max: 20 }), (req, res) => {
    PUBLIC API
    ================================================================ */
 app.get('/api/session', (req, res) => {
-  if (isTeacher(req)) return res.json({ role: 'teacher', name: req.session.teacher_name });
+  if (isTeacher(req)) {
+    const subjects = db.prepare('SELECT id, name FROM subjects ORDER BY id').all()
+      .filter((x) => canTeach(req, x.id));
+    return res.json({ role: 'teacher', name: req.teacher.name, isAdmin: req.teacher.isAdmin, subjects });
+  }
   if (isStudent(req)) {
     const s = studentRow('id', req.session.student_id);
     return res.json({ role: 'student', code: s.code, name: s.name, avatar: s.avatar, className: s.class_name, status: s.status });
@@ -189,14 +201,20 @@ app.post('/api/login/qr', limiter({ max: 20 }), (req, res) => {
   res.json({ ok: true, redirect: '/home' });
 });
 
+// Teachers sign in with their own passcode. The head teacher uses the admin code
+// (TEACHER_CODE in .env) and can create teacher accounts on the Staff page.
 app.post('/api/teacher/login', limiter({ max: 5 }), (req, res) => {
-  const name = clean(req.body.name, 60);
-  if (!name) return res.status(400).json({ error: 'Type your name so notes show who wrote them.' });
-  if (!safeEqual(req.body.code || '', config.teacherCode)) {
-    req.fail();
-    return res.status(401).json({ error: 'Wrong teacher code.' });
+  const code = String(req.body.code || '');
+  if (safeEqual(code.trim(), config.teacherCode)) {
+    createSession(res, { role: 'teacher', teacherName: 'Head teacher', isAdmin: true });
+    return res.json({ ok: true, redirect: '/teacher' });
   }
-  createSession(res, { role: 'teacher', teacherName: name });
+  const t = db.prepare('SELECT id, name, active FROM teachers WHERE passcode_hash = ?').get(teacherPasscodeHash(code));
+  if (!t || !t.active) {
+    req.fail();
+    return res.status(401).json({ error: t ? 'This teacher account is turned off. Ask the head teacher.' : 'That teacher passcode isn’t right.' });
+  }
+  createSession(res, { role: 'teacher', teacherId: t.id, teacherName: t.name });
   res.json({ ok: true, redirect: '/teacher' });
 });
 
@@ -365,7 +383,8 @@ app.get('/api/teacher/overview', teacherApi, (req, res) => {
     SELECT n.kind, n.text, n.author, n.date, s.name, s.code, s.avatar FROM notes n
     JOIN students s ON s.id = n.student_id ORDER BY n.date DESC, n.id DESC LIMIT 6`).all();
   res.json({
-    teacher: req.session.teacher_name,
+    teacher: req.teacher.name,
+    isAdmin: req.teacher.isAdmin,
     classes: classes.map((c) => ({ ...c, avg: c.avg == null ? null : Math.round(c.avg * 10) / 10 })),
     subjects: db.prepare('SELECT id, name FROM subjects ORDER BY id').all(),
     recent, notes,
@@ -381,14 +400,14 @@ app.get('/api/teacher/class/:id', teacherApi, (req, res) => {
     SELECT a.id, a.title, a.date, a.max, a.subject_id, sub.name AS subject
     FROM assessments a JOIN subjects sub ON sub.id = a.subject_id
     WHERE a.class_id = ? AND (? IS NULL OR a.subject_id = ?)
-    ORDER BY a.date, a.id`).all(cls.id, subjectId, subjectId);
+    ORDER BY a.date, a.id`).all(cls.id, subjectId, subjectId).filter((a) => canTeach(req, a.subject_id));
   const grades = db.prepare(`
-    SELECT g.assessment_id, g.student_id, g.score FROM grades g
+    SELECT g.assessment_id, g.student_id, g.score, g.updated_by FROM grades g
     JOIN assessments a ON a.id = g.assessment_id WHERE a.class_id = ?`).all(cls.id);
   res.json({
     class: cls,
     classes: db.prepare('SELECT id, name FROM classes ORDER BY grade, name').all(),
-    subjects: db.prepare('SELECT id, name FROM subjects ORDER BY id').all(),
+    subjects: db.prepare('SELECT id, name FROM subjects ORDER BY id').all().filter((x) => canTeach(req, x.id)),
     students, assessments, grades,
   });
 });
@@ -409,13 +428,19 @@ function validAssessment(b) {
 app.post('/api/teacher/assessments', teacherApi, (req, res) => {
   const a = validAssessment(req.body);
   if (a.error) return res.status(400).json(a);
+  if (!canTeach(req, a.subjectId)) return res.status(403).json({ error: NO_SUBJECT });
   const id = db.prepare('INSERT INTO assessments (class_id, subject_id, title, date, max) VALUES (?, ?, ?, ?, ?)')
     .run(a.classId, a.subjectId, a.title, a.date, a.max).lastInsertRowid;
+  log(req, 'Created a test', `${a.title} (${a.date})`);
   res.json({ ok: true, id: Number(id) });
 });
 
 app.delete('/api/teacher/assessments/:id', teacherApi, (req, res) => {
-  db.prepare('DELETE FROM assessments WHERE id = ?').run(Number(req.params.id));
+  const a = db.prepare('SELECT * FROM assessments WHERE id = ?').get(Number(req.params.id));
+  if (!a) return res.json({ ok: true });
+  if (!canTeach(req, a.subject_id)) return res.status(403).json({ error: NO_SUBJECT });
+  db.prepare('DELETE FROM assessments WHERE id = ?').run(a.id);
+  log(req, 'Deleted a test', a.title);
   res.json({ ok: true });
 });
 
@@ -424,16 +449,21 @@ app.put('/api/teacher/grades', teacherApi, (req, res) => {
   const a = db.prepare('SELECT * FROM assessments WHERE id = ?').get(Number(assessmentId));
   const s = a && db.prepare('SELECT id FROM students WHERE id = ? AND class_id = ?').get(Number(studentId), a.class_id);
   if (!a || !s) return res.status(404).json({ error: 'That test or student doesn\'t exist in this class.' });
+  if (!canTeach(req, a.subject_id)) return res.status(403).json({ error: NO_SUBJECT });
+  const who = db.prepare('SELECT name, code FROM students WHERE id = ?').get(s.id);
   if (score === null || score === '') {
     db.prepare('DELETE FROM grades WHERE assessment_id = ? AND student_id = ?').run(a.id, s.id);
+    log(req, 'Cleared a grade', `${who.name} (${who.code}) · ${a.title}`);
     return res.json({ ok: true });
   }
   const valid = typeof score === 'number' || (typeof score === 'string' && /^\d+(\.\d+)?$/.test(score.trim()));
   const n = valid ? Number(score) : NaN;
   if (!Number.isFinite(n) || n < 0 || n > a.max) return res.status(400).json({ error: `Scores go from 0 to ${a.max}.` });
-  db.prepare(`INSERT INTO grades (assessment_id, student_id, score, graded_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT (assessment_id, student_id) DO UPDATE SET score = excluded.score, graded_at = excluded.graded_at`)
-    .run(a.id, s.id, n, new Date().toISOString());
+  const old = db.prepare('SELECT score FROM grades WHERE assessment_id = ? AND student_id = ?').get(a.id, s.id);
+  db.prepare(`INSERT INTO grades (assessment_id, student_id, score, graded_at, updated_by) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (assessment_id, student_id) DO UPDATE SET score = excluded.score, graded_at = excluded.graded_at, updated_by = excluded.updated_by`)
+    .run(a.id, s.id, n, new Date().toISOString(), req.teacher.name);
+  log(req, old ? 'Changed a grade' : 'Added a grade', `${who.name} (${who.code}) · ${a.title}: ${old ? `${old.score} → ` : ''}${n}`);
   res.json({ ok: true });
 });
 
@@ -441,6 +471,7 @@ app.put('/api/teacher/grades', teacherApi, (req, res) => {
 app.post('/api/teacher/import', teacherApi, (req, res) => {
   const a = validAssessment(req.body);
   if (a.error) return res.status(400).json(a);
+  if (!canTeach(req, a.subjectId)) return res.status(403).json({ error: NO_SUBJECT });
   const rows = Array.isArray(req.body.rows) ? req.body.rows.slice(0, 500) : [];
   const roster = db.prepare("SELECT id, code, name FROM students WHERE class_id = ? AND status = 'active'").all(a.classId);
   const byCode = new Map(roster.map((s) => [s.code.toUpperCase(), s]));
@@ -460,11 +491,12 @@ app.post('/api/teacher/import', teacherApi, (req, res) => {
   const id = transaction(() => {
     const aid = Number(db.prepare('INSERT INTO assessments (class_id, subject_id, title, date, max) VALUES (?, ?, ?, ?, ?)')
       .run(a.classId, a.subjectId, a.title, a.date, a.max).lastInsertRowid);
-    const ins = db.prepare('INSERT OR REPLACE INTO grades (assessment_id, student_id, score, graded_at) VALUES (?, ?, ?, ?)');
+    const ins = db.prepare('INSERT OR REPLACE INTO grades (assessment_id, student_id, score, graded_at, updated_by) VALUES (?, ?, ?, ?, ?)');
     const now = new Date().toISOString();
-    for (const m of matched) ins.run(aid, m.id, m.score, now);
+    for (const m of matched) ins.run(aid, m.id, m.score, now, req.teacher.name);
     return aid;
   });
+  log(req, 'Imported grades', `${a.title}: ${matched.length} grades`);
   res.json({ ok: true, id, imported: matched.length, skipped });
 });
 
@@ -481,12 +513,15 @@ app.post('/api/teacher/student/:code/notes', teacherApi, (req, res) => {
   const text = clean(req.body.text, 300);
   if (text.length < 3) return res.status(400).json({ error: 'Write the note first.' });
   db.prepare('INSERT INTO notes (student_id, kind, text, author, date, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(s.id, kind, text, req.session.teacher_name, today(), new Date().toISOString());
+    .run(s.id, kind, text, req.teacher.name, today(), new Date().toISOString());
+  log(req, 'Added a note', `${kind} for ${s.name} (${s.code})`);
   res.json({ ok: true });
 });
 
 app.delete('/api/teacher/notes/:id', teacherApi, (req, res) => {
+  const n = db.prepare('SELECT n.text, s.name FROM notes n JOIN students s ON s.id = n.student_id WHERE n.id = ?').get(Number(req.params.id));
   db.prepare('DELETE FROM notes WHERE id = ?').run(Number(req.params.id));
+  if (n) log(req, 'Deleted a note', `${n.name}: ${n.text}`);
   res.json({ ok: true });
 });
 
@@ -499,6 +534,7 @@ app.get('/api/teacher/student/:code/card', teacherApi, async (req, res) => {
 app.post('/api/teacher/student/:code/card/reset', teacherApi, async (req, res) => {
   const s = studentRow('code', req.params.code);
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
+  log(req, 'Reset a student card', `${s.name} (${s.code})`);
   res.json(await resetCard(s.id, originOf(req)));
 });
 
@@ -536,8 +572,8 @@ function removeStudent(id) {
 app.post('/api/teacher/approvals/:code', teacherApi, (req, res) => {
   const s = studentRow('code', req.params.code);
   if (!s || s.status !== 'pending') return res.status(404).json({ error: 'That profile isn’t waiting for approval.' });
-  if (req.body.action === 'approve') db.prepare("UPDATE students SET status = 'active' WHERE id = ?").run(s.id);
-  else if (req.body.action === 'reject') removeStudent(s.id);
+  if (req.body.action === 'approve') { db.prepare("UPDATE students SET status = 'active' WHERE id = ?").run(s.id); log(req, 'Approved a profile', `${s.name} (${s.code})`); }
+  else if (req.body.action === 'reject') { removeStudent(s.id); log(req, 'Rejected a profile', `${s.name} (${s.code})`); }
   else return res.status(400).json({ error: 'Choose approve or reject.' });
   res.json({ ok: true });
 });
@@ -546,6 +582,7 @@ app.post('/api/teacher/approvals/:code', teacherApi, (req, res) => {
 app.post('/api/teacher/reject-all-pending', teacherApi, (req, res) => {
   const ids = db.prepare("SELECT id FROM students WHERE status = 'pending'").all();
   transaction(() => ids.forEach((r) => removeStudent(r.id)));
+  log(req, 'Rejected all waiting profiles', `${ids.length} removed`);
   res.json({ ok: true, removed: ids.length });
 });
 
@@ -553,7 +590,7 @@ app.post('/api/teacher/reports/:code', teacherApi, (req, res) => {
   const s = studentRow('code', req.params.code);
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
   if (req.body.action === 'dismiss') db.prepare('DELETE FROM reports WHERE student_id = ?').run(s.id);
-  else if (req.body.action === 'remove') removeStudent(s.id);
+  else if (req.body.action === 'remove') { removeStudent(s.id); log(req, 'Removed a reported profile', `${s.name} (${s.code})`); }
   else return res.status(400).json({ error: 'Choose dismiss or remove.' });
   res.json({ ok: true });
 });
@@ -567,6 +604,7 @@ app.patch('/api/teacher/student/:code', teacherApi, (req, res) => {
   if (name.length < 2) return res.status(400).json({ error: 'Type the student’s full name.' });
   if (!cls) return res.status(400).json({ error: 'Choose a class.' });
   db.prepare('UPDATE students SET name = ?, class_id = ? WHERE id = ?').run(name, cls.id, s.id);
+  log(req, 'Edited a student', `${s.code}: ${s.name} → ${name}`);
   res.json({ ok: true });
 });
 
@@ -574,6 +612,148 @@ app.delete('/api/teacher/student/:code', teacherApi, (req, res) => {
   const s = studentRow('code', req.params.code);
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
   removeStudent(s.id);
+  log(req, 'Removed a student', `${s.name} (${s.code})`);
+  res.json({ ok: true });
+});
+
+/* ================================================================
+   STAFF: the head teacher manages teacher accounts
+   ================================================================ */
+const subjectList = () => db.prepare('SELECT id, name FROM subjects ORDER BY id').all();
+function validSubjects(list) {
+  const ids = new Set(subjectList().map((x) => x.id));
+  return Array.isArray(list) ? [...new Set(list.map(Number))].filter((n) => ids.has(n)) : [];
+}
+
+app.get('/api/teacher/staff', teacherApi, adminApi, (req, res) => {
+  const names = Object.fromEntries(subjectList().map((x) => [x.id, x.name]));
+  res.json({
+    subjects: subjectList(),
+    teachers: db.prepare('SELECT id, name, subjects, active, created_at FROM teachers ORDER BY active DESC, name').all()
+      .map((t) => ({ ...t, subjects: JSON.parse(t.subjects), subjectNames: JSON.parse(t.subjects).map((i) => names[i]).filter(Boolean) })),
+    activity: db.prepare('SELECT at, teacher_name, action, detail FROM activity ORDER BY id DESC LIMIT 60').all(),
+  });
+});
+
+app.post('/api/teacher/staff', teacherApi, adminApi, (req, res) => {
+  const name = clean(req.body.name, 60);
+  if (name.length < 2) return res.status(400).json({ error: 'Type the teacher’s name, e.g. “Ms. Haddad”.' });
+  const subjects = validSubjects(req.body.subjects);
+  const passcode = newPasscode();
+  const id = db.prepare('INSERT INTO teachers (name, subjects, passcode_hash, passcode_enc) VALUES (?, ?, ?, ?)')
+    .run(name, JSON.stringify(subjects), teacherPasscodeHash(passcode), encrypt(passcode)).lastInsertRowid;
+  log(req, 'Added a teacher', name);
+  res.json({ ok: true, id: Number(id), name, passcode });
+});
+
+app.get('/api/teacher/staff/:id/passcode', teacherApi, adminApi, (req, res) => {
+  const t = db.prepare('SELECT name, passcode_enc FROM teachers WHERE id = ?').get(Number(req.params.id));
+  if (!t) return res.status(404).json({ error: 'No such teacher.' });
+  res.json({ name: t.name, passcode: decrypt(t.passcode_enc) });
+});
+
+app.patch('/api/teacher/staff/:id', teacherApi, adminApi, (req, res) => {
+  const t = db.prepare('SELECT * FROM teachers WHERE id = ?').get(Number(req.params.id));
+  if (!t) return res.status(404).json({ error: 'No such teacher.' });
+  const b = req.body;
+  if (b.action === 'new-passcode') {
+    const passcode = newPasscode();
+    db.prepare('UPDATE teachers SET passcode_hash = ?, passcode_enc = ? WHERE id = ?').run(teacherPasscodeHash(passcode), encrypt(passcode), t.id);
+    endTeacherSessions(t.id);
+    log(req, 'Gave a teacher a new passcode', t.name);
+    return res.json({ ok: true, name: t.name, passcode });
+  }
+  if (b.action === 'deactivate' || b.action === 'activate') {
+    db.prepare('UPDATE teachers SET active = ? WHERE id = ?').run(b.action === 'activate' ? 1 : 0, t.id);
+    if (b.action === 'deactivate') endTeacherSessions(t.id);
+    log(req, b.action === 'activate' ? 'Turned a teacher back on' : 'Turned a teacher off', t.name);
+    return res.json({ ok: true });
+  }
+  const name = b.name !== undefined ? clean(b.name, 60) : t.name;
+  if (name.length < 2) return res.status(400).json({ error: 'Type the teacher’s name.' });
+  const subjects = b.subjects !== undefined ? validSubjects(b.subjects) : JSON.parse(t.subjects);
+  db.prepare('UPDATE teachers SET name = ?, subjects = ? WHERE id = ?').run(name, JSON.stringify(subjects), t.id);
+  log(req, 'Edited a teacher', name);
+  res.json({ ok: true });
+});
+
+app.delete('/api/teacher/staff/:id', teacherApi, adminApi, (req, res) => {
+  const t = db.prepare('SELECT * FROM teachers WHERE id = ?').get(Number(req.params.id));
+  if (!t) return res.json({ ok: true });
+  endTeacherSessions(t.id);
+  db.prepare('DELETE FROM teachers WHERE id = ?').run(t.id);
+  log(req, 'Removed a teacher', t.name);
+  res.json({ ok: true });
+});
+
+/* ================================================================
+   HOMEWORK
+   ================================================================ */
+const daysUntil = (ymd) => Math.round((Date.parse(`${ymd}T12:00:00`) - Date.parse(`${today()}T12:00:00`)) / 864e5);
+
+app.get('/api/teacher/homework', teacherApi, (req, res) => {
+  const classes = db.prepare('SELECT id, name FROM classes ORDER BY grade, name').all();
+  const classId = Number(req.query.class) || classes[0]?.id;
+  const size = db.prepare("SELECT COUNT(*) AS n FROM students WHERE class_id = ? AND status = 'active'").get(classId).n;
+  const items = db.prepare(`
+    SELECT h.*, sub.name AS subject, (SELECT COUNT(*) FROM homework_done d JOIN students s ON s.id = d.student_id
+      WHERE d.homework_id = h.id AND s.class_id = h.class_id) AS done
+    FROM homework h JOIN subjects sub ON sub.id = h.subject_id
+    WHERE h.class_id = ? ORDER BY h.due_date DESC, h.id DESC LIMIT 60`).all(classId)
+    .map((h) => ({
+      id: h.id, title: h.title, details: h.details, subject: h.subject, dueDate: h.due_date, inDays: daysUntil(h.due_date),
+      by: h.teacher_name, done: h.done, total: size,
+      canDelete: req.teacher.isAdmin || h.teacher_id === req.teacher.id,
+    }));
+  res.json({ classes, classId, subjects: subjectList().filter((x) => canTeach(req, x.id)), items });
+});
+
+app.post('/api/teacher/homework', teacherApi, (req, res) => {
+  const b = req.body;
+  const cls = db.prepare('SELECT id, name FROM classes WHERE id = ?').get(Number(b.classId));
+  const sub = db.prepare('SELECT id FROM subjects WHERE id = ?').get(Number(b.subjectId));
+  const title = clean(b.title, 100);
+  const details = String(b.details ?? '').replace(/\r/g, '').trim().slice(0, 1000);
+  if (!cls) return res.status(400).json({ error: 'Choose a class.' });
+  if (!sub) return res.status(400).json({ error: 'Choose a subject.' });
+  if (!canTeach(req, sub.id)) return res.status(403).json({ error: NO_SUBJECT });
+  if (title.length < 3) return res.status(400).json({ error: 'Give the homework a short title, e.g. “Exercises 4–8 page 52”.' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate || '')) return res.status(400).json({ error: 'Pick the due date.' });
+  if (daysUntil(b.dueDate) < 0) return res.status(400).json({ error: 'The due date is in the past.' });
+  const id = db.prepare('INSERT INTO homework (class_id, subject_id, title, details, due_date, teacher_id, teacher_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(cls.id, sub.id, title, details, b.dueDate, req.teacher.id, req.teacher.name, new Date().toISOString()).lastInsertRowid;
+  log(req, 'Posted homework', `${title} · ${cls.name} · due ${b.dueDate}`);
+  res.json({ ok: true, id: Number(id) });
+});
+
+app.delete('/api/teacher/homework/:id', teacherApi, (req, res) => {
+  const h = db.prepare('SELECT * FROM homework WHERE id = ?').get(Number(req.params.id));
+  if (!h) return res.json({ ok: true });
+  if (!req.teacher.isAdmin && h.teacher_id !== req.teacher.id) return res.status(403).json({ error: 'Only the teacher who posted it (or the head teacher) can delete it.' });
+  db.prepare('DELETE FROM homework WHERE id = ?').run(h.id);
+  log(req, 'Deleted homework', h.title);
+  res.json({ ok: true });
+});
+
+function homeworkFor(studentId) {
+  const s = studentRow('id', studentId);
+  return db.prepare(`
+    SELECT h.id, h.title, h.details, h.due_date, h.teacher_name, sub.name AS subject, d.done_at
+    FROM homework h JOIN subjects sub ON sub.id = h.subject_id
+    LEFT JOIN homework_done d ON d.homework_id = h.id AND d.student_id = ?
+    WHERE h.class_id = ? AND h.due_date >= date(?, '-30 days')
+    ORDER BY (d.done_at IS NOT NULL), h.due_date, h.id`).all(s.id, s.class_id, today())
+    .map((h) => ({ id: h.id, title: h.title, details: h.details, subject: h.subject, dueDate: h.due_date, inDays: daysUntil(h.due_date), by: h.teacher_name, done: !!h.done_at }));
+}
+
+app.get('/api/me/homework', studentApi, (req, res) => res.json({ items: homeworkFor(req.session.student_id) }));
+
+app.post('/api/me/homework/:id', studentApi, (req, res) => {
+  const s = studentRow('id', req.session.student_id);
+  const h = db.prepare('SELECT id FROM homework WHERE id = ? AND class_id = ?').get(Number(req.params.id), s.class_id);
+  if (!h) return res.status(404).json({ error: 'That homework isn’t for your class.' });
+  if (req.body.done) db.prepare('INSERT OR IGNORE INTO homework_done (homework_id, student_id, done_at) VALUES (?, ?, ?)').run(h.id, s.id, new Date().toISOString());
+  else db.prepare('DELETE FROM homework_done WHERE homework_id = ? AND student_id = ?').run(h.id, s.id);
   res.json({ ok: true });
 });
 
@@ -590,7 +770,11 @@ app.get('/api/me/updates', studentApi, (req, res) => {
   const notes = db.prepare(`
     SELECT 'note' AS type, kind, text, author, created_at AS at FROM notes
     WHERE student_id = ? ORDER BY created_at DESC LIMIT 10`).all(s.id);
-  const items = [...grades, ...notes]
+  const hw = db.prepare(`
+    SELECT 'homework' AS type, h.title, sub.name AS subject, h.due_date AS due, h.teacher_name AS author, h.created_at AS at
+    FROM homework h JOIN subjects sub ON sub.id = h.subject_id
+    WHERE h.class_id = ? ORDER BY h.created_at DESC LIMIT 8`).all(s.class_id);
+  const items = [...grades, ...notes, ...hw]
     .sort((x, y) => (y.at || '').localeCompare(x.at || ''))
     .slice(0, 15)
     .map((i) => ({ ...i, unread: (i.at || '') > since }));

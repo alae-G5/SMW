@@ -12,7 +12,7 @@ form.addEventListener('submit', async (e) => {
   btn.disabled = true;
   err.hidden = true;
   try {
-    const r = await api('/api/teacher/login', { method: 'POST', body: { name: form.teacher.value, code: form.code.value } });
+    const r = await api('/api/teacher/login', { method: 'POST', body: { code: form.code.value } });
     location.href = r.redirect;
   } catch (ex) {
     err.textContent = ex.message;

@@ -3,9 +3,10 @@ import {
   summaryPanel, subjectsPanel, latestPanel, upcomingPanel, notesPanel, stylePanel, buddiesPanel, attendancePanel,
 } from './report-view.js';
 import { openPublicProfile } from './quick-view.js';
+import { homeworkList, bindHomework } from './homework-view.js';
 
 const session = await mountShell('home');
-const [r, updates] = await Promise.all([api('/api/me'), api('/api/me/updates')]);
+const [r, updates, hw] = await Promise.all([api('/api/me'), api('/api/me/updates'), api('/api/me/homework')]);
 const p = r.profile;
 
 const hour = new Date().getHours();
@@ -43,9 +44,12 @@ $('#app').innerHTML = `
     <div class="span-7" style="--i:0">${summaryPanel(r)}</div>
     <div class="span-5" style="--i:1">${plan}</div>
     <div class="span-7" style="--i:2">${subjectsPanel(r)}</div>
-    <div class="span-5" style="--i:3;display:grid;gap:18px;align-content:start">${attendancePanel(r.attendance)}${upcomingPanel(r)}</div>
+    <div class="span-5" style="--i:3;display:grid;gap:18px;align-content:start">
+      <section class="panel" id="hw-panel"></section>
+      ${attendancePanel(r.attendance)}
+    </div>
     <div class="span-7" style="--i:4">${latestPanel(r)}</div>
-    <div class="span-5" style="--i:5">${stylePanel(p.style)}</div>
+    <div class="span-5" style="--i:5;display:grid;gap:18px;align-content:start">${upcomingPanel(r)}${stylePanel(p.style)}</div>
     <div class="span-7" style="--i:6">${notesPanel(r)}</div>
     <div class="span-5" style="--i:7">${buddiesPanel(r)}</div>
   </div>`;
@@ -68,7 +72,9 @@ $('#updates').addEventListener('click', async () => {
       ? `<ul class="list">${items.map((i) => `<li style="align-items:flex-start">
           ${i.unread ? '<span class="unread-dot" aria-label="New"></span>' : '<span style="width:8px;flex:none"></span>'}
           <div class="grow">
-            ${i.type === 'grade'
+            ${i.type === 'homework'
+              ? `<p><b>New homework</b> in ${esc(i.subject)}: ${esc(i.title)}</p><p class="muted">From ${esc(i.author)} · due ${esc(i.due)}</p>`
+              : i.type === 'grade'
               ? `<p><b>New grade</b> in ${esc(i.subject)}: ${esc(i.title)}</p>`
               : `<p><b>${i.kind === 'praise' ? 'Praise' : 'Concern'}</b> from ${esc(i.author)}</p><p class="muted">${esc(i.text)}</p>`}
             <p class="faint">${timeAgo(i.at)}</p>
@@ -84,3 +90,13 @@ $('#updates').addEventListener('click', async () => {
     items.forEach((i) => { i.unread = false; });
   }
 });
+
+/* ---------- Homework panel: what's due next, tick it off here ---------- */
+function drawHomework(items) {
+  const todo = items.filter((h) => !h.done);
+  const box = $('#hw-panel');
+  box.innerHTML = `<div class="panel-head"><h2>Homework</h2><a href="/homework">${todo.length ? `${todo.length} to do` : 'See all'}</a></div>
+    ${homeworkList(todo.slice(0, 4))}`;
+  bindHomework(box, async () => drawHomework((await api('/api/me/homework')).items));
+}
+drawHomework(hw.items);

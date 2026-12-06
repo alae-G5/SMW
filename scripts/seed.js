@@ -8,6 +8,7 @@ import { db, transaction } from '../server/db.js';
 import { newCard, qrUrl } from '../server/security.js';
 import { AVATAR_KEYS } from '../server/avatars.js';
 import { lastSchoolDays, localDate } from '../server/time.js';
+import { addDemoExtras } from './demo-extras.js';
 
 /* Deterministic random numbers so every seed gives the same school. */
 let state = 20261205;
@@ -87,7 +88,7 @@ console.log('  Seeding the database…');
 const cards = [];
 
 transaction(() => {
-  db.exec('DELETE FROM attendance; DELETE FROM sessions; DELETE FROM notes; DELETE FROM grades; DELETE FROM assessments; DELETE FROM students; DELETE FROM subjects; DELETE FROM classes;');
+  db.exec('DELETE FROM homework_done; DELETE FROM homework; DELETE FROM teachers; DELETE FROM activity; DELETE FROM reports; DELETE FROM attendance; DELETE FROM sessions; DELETE FROM notes; DELETE FROM grades; DELETE FROM assessments; DELETE FROM students; DELETE FROM subjects; DELETE FROM classes;');
 
   const classIds = CLASSES.map(([name, grade]) =>
     Number(db.prepare('INSERT INTO classes (name, grade) VALUES (?, ?)').run(name, grade).lastInsertRowid));
@@ -164,13 +165,20 @@ transaction(() => {
   db.prepare('UPDATE students SET last_seen_at = ?').run(new Date(Date.now() - 21 * 864e5).toISOString());
 });
 
+const teacherLogins = addDemoExtras();
+
 /* ---------- Demo login sheets (git-ignored, they contain passcodes) ---------- */
 const dataDir = path.join(ROOT, 'data');
 const md = [
   '# Demo logins (fake students)',
   '',
-  `Teacher code and school code are in your .env file.`,
+  `School code and head-teacher (admin) code are in your .env file.`,
   '',
+  '## Teachers', '',
+  'Head teacher (admin): use TEACHER_CODE from .env. Add or change teachers on the Staff page.', '',
+  '| Teacher | Subjects | Passcode |', '|---|---|---|',
+  ...teacherLogins.map((l) => `| ${l.name} | ${l.subjects} | \`${l.passcode}\` |`), '',
+  '## Students', '',
   '| Student ID | Name | Class | Passcode | QR link |',
   '|---|---|---|---|---|',
   ...cards.map((c) => `| ${c.code} | ${c.name} | ${c.className} | \`${c.passcode}\` | ${c.url} |`),

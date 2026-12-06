@@ -21,6 +21,9 @@ drawerLinks($('#app'), '.gradebook a[href^="/teacher/student/"]', (a) => {
 function gradeOf(aid, sid) {
   return data.grades.find((g) => g.assessment_id === aid && g.student_id === sid)?.score;
 }
+function whoOf(aid, sid) {
+  return data.grades.find((g) => g.assessment_id === aid && g.student_id === sid)?.updated_by;
+}
 
 function rowAvg(sid) {
   const vals = data.assessments.map((a) => { const s = gradeOf(a.id, sid); return s == null ? null : (s / a.max) * 20; }).filter((v) => v != null);
@@ -63,7 +66,7 @@ function render() {
         <tbody>
           ${data.students.map((s) => `<tr>
             <th scope="row" class="sticky"><a href="/teacher/student/${esc(s.code)}">${avatarImg(s.avatar, 'xs')}<span>${esc(s.name)}</span></a></th>
-            ${data.assessments.map((a) => { const v = gradeOf(a.id, s.id); return `<td><input class="cell" inputmode="decimal" data-a="${a.id}" data-s="${s.id}" data-max="${a.max}" value="${v ?? ''}" aria-label="${esc(s.name)}, ${esc(a.title)}, out of ${a.max}"></td>`; }).join('')}
+            ${data.assessments.map((a) => { const v = gradeOf(a.id, s.id); return `<td><input class="cell" inputmode="decimal" data-a="${a.id}" data-s="${s.id}" data-max="${a.max}" value="${v ?? ''}" aria-label="${esc(s.name)}, ${esc(a.title)}, out of ${a.max}" title="${whoOf(a.id, s.id) ? `Last changed by ${esc(whoOf(a.id, s.id))}` : ''}"></td>`; }).join('')}
             <td class="avg" data-row="${s.id}">${n1(rowAvg(s.id))}</td>
           </tr>`).join('')}
         </tbody>

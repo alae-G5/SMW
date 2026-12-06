@@ -116,6 +116,50 @@ db.exec(`
   UPDATE notes SET created_at = date || 'T12:00:00.000Z' WHERE created_at IS NULL;
 `);
 
+// ---- Teacher accounts, homework and an activity log ----
+db.exec(`
+  CREATE TABLE IF NOT EXISTS teachers (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL,
+    subjects      TEXT NOT NULL DEFAULT '[]',   -- JSON list of subject ids; empty = all subjects
+    passcode_hash TEXT UNIQUE NOT NULL,
+    passcode_enc  TEXT NOT NULL,
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS homework (
+    id           INTEGER PRIMARY KEY,
+    class_id     INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    subject_id   INTEGER NOT NULL REFERENCES subjects(id),
+    title        TEXT NOT NULL,
+    details      TEXT NOT NULL DEFAULT '',
+    due_date     TEXT NOT NULL,                  -- YYYY-MM-DD
+    teacher_id   INTEGER,
+    teacher_name TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS homework_done (
+    homework_id INTEGER NOT NULL REFERENCES homework(id) ON DELETE CASCADE,
+    student_id  INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    done_at     TEXT NOT NULL,
+    PRIMARY KEY (homework_id, student_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS activity (
+    id           INTEGER PRIMARY KEY,
+    at           TEXT NOT NULL,
+    teacher_id   INTEGER,
+    teacher_name TEXT NOT NULL,
+    action       TEXT NOT NULL,
+    detail       TEXT NOT NULL DEFAULT ''
+  );
+`);
+addColumn('sessions', 'teacher_id', 'INTEGER');
+addColumn('sessions', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('grades', 'updated_by', 'TEXT');
+
 export function transaction(fn) {
   db.exec('BEGIN');
   try {

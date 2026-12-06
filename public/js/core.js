@@ -61,6 +61,7 @@ const P = {
   clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
   scan: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  check: 'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
 };
 export const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name]}"/></svg>`;
 
@@ -77,8 +78,9 @@ export async function mountShell(active) {
   const session = await api('/api/session');
   const teacher = session.role === 'teacher';
   const links = teacher
-    ? [['teacher', '/teacher', 'Classes', 'book'], ['attendance', '/teacher/attendance', 'Attendance', 'clock'], ['import', '/teacher/import', 'Import', 'upload'], ['people', '/people', 'Students', 'people']]
-    : [['home', '/home', 'Home', 'home'], ['people', '/people', 'People', 'people'], ['card', '/card', 'My card', 'card'], ['settings', '/settings', 'Profile', 'settings']];
+    ? [['teacher', '/teacher', 'Classes', 'book'], ['attendance', '/teacher/attendance', 'Attendance', 'clock'], ['homework', '/teacher/homework', 'Homework', 'check'],
+      ['import', '/teacher/import', 'Import', 'upload'], ['people', '/people', 'Students', 'people'], ...(session.isAdmin ? [['staff', '/teacher/staff', 'Staff', 'key']] : [])]
+    : [['home', '/home', 'Home', 'home'], ['homework', '/homework', 'Homework', 'check'], ['people', '/people', 'People', 'people'], ['card', '/card', 'My card', 'card'], ['settings', '/settings', 'Profile', 'settings']];
 
   const side = document.createElement('aside');
   side.className = 'side';
@@ -89,7 +91,7 @@ export async function mountShell(active) {
     </nav>
     <div class="side-foot">
       ${teacher
-        ? `<div class="who"><span class="avatar sm initial">${esc(session.name?.[0] || 'T')}</span><span><b>${esc(session.name)}</b><small>Teacher</small></span></div>`
+        ? `<div class="who"><span class="avatar sm initial">${esc(session.name?.[0] || 'T')}</span><span><b>${esc(session.name)}</b><small>${session.isAdmin ? 'Head teacher · admin' : 'Teacher'}</small></span></div>`
         : `<a class="who" href="/u/${esc(session.code)}">${avatarImg(session.avatar, 'sm')}<span><b>${esc(session.name)}</b><small>${esc(session.className)} · ${esc(session.code)}</small></span></a>`}
       ${themeToggle()}
       <button class="btn ghost small" id="logout" title="Sign out">${icon('logout')}<span>Sign out</span></button>

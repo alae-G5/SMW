@@ -382,6 +382,16 @@ body.drawer-open { overflow: hidden; }
 .stat b { display: block; font: 600 1.35rem/1.1 var(--serif); }
 .stat span { font-size: 0.8rem; color: var(--ink-2); }
 
+/* ---------- Homework tick box ---------- */
+.hw-check {
+  flex: none; width: 30px; height: 30px; margin-top: 2px; border-radius: 9px; border: 2px solid var(--rule);
+  background: var(--field); color: #fff; font-weight: 800; font-size: 18px; line-height: 1; cursor: pointer;
+  display: grid; place-items: center; transition: background .15s, border-color .15s, transform .15s;
+}
+.hw-check:hover { border-color: var(--green); }
+.hw-check.on { background: var(--btn-bg); border-color: var(--btn-bg); animation: tick .3s cubic-bezier(.2,.9,.3,1.4); }
+@keyframes tick { from { transform: scale(.7); } }
+
 /* ---------- Badges & tags ---------- */
 .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--red); color: #fff; font-size: 0.75rem; font-weight: 700; display: inline-grid; place-items: center; }
 .tag.amber { background: color-mix(in srgb, var(--marker) 35%, transparent); color: var(--ink); }
