@@ -11,3 +11,10 @@ LINK.txt
 .claude/
 *.log
 .DS_Store
+
+# Video project
+video/out/
+video/elevenlabs.env
+video/public/voice/
+video/public/music.wav
+

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Profile picture">
+  <rect width="120" height="120" fill="#F6E8B8"/>
+  <path d="M18 120c2-24 20-36 42-36s40 12 42 36z" fill="#6B4A2B"/>
+  <path d="M33 56c0-19 12-31 27-31s27 12 27 31c0 14-6 25-14 32H47c-8-7-14-18-14-32z" fill="#1E5A43"/><path d="M26 120c3-22 16-34 34-34s31 12 34 34z" fill="#1E5A43"/>
+  
+  <ellipse cx="60" cy="53" rx="16" ry="19" fill="#D9A47E"/>
+  
+  
+</svg>
