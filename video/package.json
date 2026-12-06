@@ -5,10 +5,11 @@
   "type": "module",
   "description": "Explainer video for SMW (Classbook), made with Remotion.",
   "scripts": {
-    "music": "node scripts/music.mjs",
+    "music": "node scripts/music.mjs 230",
     "voice": "node scripts/voice.mjs",
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts SMW out/smw-explainer.mp4 --concurrency=2"
+    "render": "remotion render src/index.ts SMW out/smw-explainer.mp4 --concurrency=2",
+    "sfx": "node scripts/sfx.mjs"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.548",

@@ -9,9 +9,15 @@ const GAP = 0.42; // pause between lines (s)
 const TAIL = 0.75; // breathing room after the last line (s)
 const EXTRA: Record<string, { lead?: number; tail?: number; min?: number }> = {
   intro: { lead: 1.6, tail: 0.6 },
-  teacher: { lead: 0.4 },
+  signin: { tail: 1.2 },
+  join: { tail: 1.4 },
+  homework: { tail: 1.2 },
+  updates: { tail: 1.6, min: 6 },
+  people: { tail: 1.4 },
+  teachers: { lead: 0.4, tail: 1.0 },
+  tools: { tail: 1.6, min: 8 },
   phone: { tail: 1.4, min: 7 },
-  safety: { tail: 1.6, min: 9 },
+  safety: { tail: 1.8, min: 9 },
   outro: { lead: 1.0, tail: 3.6 },
 };
 
