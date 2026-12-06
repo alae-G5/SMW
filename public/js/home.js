@@ -4,7 +4,7 @@ import {
 } from './report-view.js';
 import { openPublicProfile } from './quick-view.js';
 
-await mountShell('home');
+const session = await mountShell('home');
 const [r, updates] = await Promise.all([api('/api/me'), api('/api/me/updates')]);
 const p = r.profile;
 
@@ -35,6 +35,10 @@ $('#app').innerHTML = `
       <a class="btn ghost small" href="/card">${icon('card')}My card</a>
     </div>
   </header>
+  ${session.status === 'pending' ? `<div class="panel" role="status" style="margin-bottom:18px;background:color-mix(in srgb, var(--marker) 22%, var(--sheet));border-color:var(--marker)">
+    <h2>⏳ Your profile is waiting for a teacher</h2>
+    <p class="muted" style="margin-top:6px">A teacher checks every new profile so nobody can pretend to be someone else. Until then, classmates can't see you and you can't see them. Your grades and card already work.</p>
+  </div>` : ''}
   <div class="dash reveal">
     <div class="span-7" style="--i:0">${summaryPanel(r)}</div>
     <div class="span-5" style="--i:1">${plan}</div>

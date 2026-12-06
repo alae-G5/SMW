@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import QRCode from 'qrcode';
+import crypto from 'node:crypto';
 
 import { config, ROOT } from './config.js';
 import { db, transaction } from './db.js';
@@ -12,7 +13,7 @@ import {
   newCard, decrypt, passcodeHash, qrHash, safeEqual,
   createSession, destroySession, loadSession, endStudentSessions,
   isStudent, isTeacher, studentPage, teacherPage, studentApi, teacherApi, anyUserApi,
-  limiter, jsonOnly,
+  limiter, jsonOnly, clientIp,
 } from './security.js';
 import { QUIZ, validateAnswers } from './style.js';
 import { AVATAR_KEYS, avatarSvg } from './avatars.js';
@@ -87,6 +88,11 @@ app.get('/avatars/:key.svg', (req, res) => {
 /* ---------------- Helpers ---------------- */
 const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const GENDERS = ['female', 'male', 'unsaid'];
+// A short, one-way fingerprint of the visitor's network (never the address itself).
+const ipTag = (req) => crypto.createHash('sha256').update(`${config.pepper}|${clientIp(req)}`).digest('hex').slice(0, 16);
+// "Sara  BÉNALI" and "sara benali" count as the same name.
+const sameName = (n) => String(n).normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
 
 function validAvatar(a) {
   if (typeof a !== 'string') return false;
@@ -163,7 +169,7 @@ app.get('/api/session', (req, res) => {
   if (isTeacher(req)) return res.json({ role: 'teacher', name: req.session.teacher_name });
   if (isStudent(req)) {
     const s = studentRow('id', req.session.student_id);
-    return res.json({ role: 'student', code: s.code, name: s.name, avatar: s.avatar, className: s.class_name });
+    return res.json({ role: 'student', code: s.code, name: s.name, avatar: s.avatar, className: s.class_name, status: s.status });
   }
   res.json({ role: null });
 });
@@ -230,11 +236,12 @@ app.post('/api/join', limiter({ max: 10 }), limiter({ max: 30, windowMin: 60, co
   const id = transaction(() => {
     const next = db.prepare('SELECT COALESCE(MAX(id), 0) + 1001 AS n FROM students').get().n;
     const c = card.columns;
+    // New profiles start as 'pending': invisible to classmates until a teacher approves them.
     return db.prepare(`INSERT INTO students
-      (code, name, class_id, gender, avatar, about, fav_subject_id, style, passcode_hash, passcode_enc, qr_hash, qr_enc)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (code, name, class_id, gender, avatar, about, fav_subject_id, style, passcode_hash, passcode_enc, qr_hash, qr_enc, status, joined_from)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
       .run(`S-${next}`, name, cls.id, b.gender, b.avatar, about, fav.id, JSON.stringify(style),
-        c.passcode_hash, c.passcode_enc, c.qr_hash, c.qr_enc).lastInsertRowid;
+        c.passcode_hash, c.passcode_enc, c.qr_hash, c.qr_enc, ipTag(req)).lastInsertRowid;
   });
   createSession(res, { role: 'student', studentId: Number(id) });
   res.json({ ok: true, card: await cardFor(studentRow('id', Number(id)), card.passcode, card.qrToken, originOf(req)) });
@@ -250,7 +257,11 @@ app.get('/api/me', studentApi, (req, res) => {
 app.patch('/api/me', studentApi, (req, res) => {
   const s = studentRow('id', req.session.student_id);
   const b = req.body;
-  const name = b.name !== undefined ? clean(b.name, 60) : s.name;
+  // Names can't be changed by students (stops someone renaming themselves into another person).
+  if (b.name !== undefined && clean(b.name, 60) !== s.name) {
+    return res.status(403).json({ error: 'Only a teacher can change your name. Ask one if it’s wrong.', field: 'name' });
+  }
+  const name = s.name;
   const about = b.about !== undefined ? clean(b.about, 280) : s.about;
   const gender = b.gender ?? s.gender;
   const avatar = b.avatar ?? s.avatar;
@@ -280,14 +291,23 @@ app.post('/api/me/card/reset', studentApi, async (req, res) => {
 });
 
 /* ---------------- People (search + public profiles) ---------------- */
-app.get('/api/people', anyUserApi, (req, res) => {
+/** Students waiting for approval can't browse other people yet. */
+function approvedOnly(req, res, next) {
+  if (isStudent(req) && studentRow('id', req.session.student_id).status !== 'active') {
+    return res.status(403).json({ error: 'Your profile is waiting for a teacher to approve it. You can see other people after that.', pending: true });
+  }
+  next();
+}
+
+app.get('/api/people', anyUserApi, approvedOnly, (req, res) => {
   const q = clean(req.query.q, 40);
   const cls = Number(req.query.class) || null;
   const rows = db.prepare(`
     SELECT s.code, s.name, s.avatar, s.style, c.name AS class_name, c.grade, sub.name AS fav_subject
     FROM students s JOIN classes c ON c.id = s.class_id
     LEFT JOIN subjects sub ON sub.id = s.fav_subject_id
-    WHERE (? = '' OR s.name LIKE '%' || ? || '%' OR s.code LIKE ? || '%')
+    WHERE s.status = 'active'
+      AND (? = '' OR s.name LIKE '%' || ? || '%' OR s.code LIKE ? || '%')
       AND (? IS NULL OR s.class_id = ?)
     ORDER BY c.grade, c.name, s.name LIMIT 60`).all(q, q, q, cls, cls);
   res.json({
@@ -302,8 +322,26 @@ app.get('/api/people', anyUserApi, (req, res) => {
 
 app.get('/api/people/:code', anyUserApi, (req, res) => {
   const s = studentRow('code', req.params.code);
-  if (!s) return res.status(404).json({ error: 'No student has that ID.' });
-  res.json({ profile: publicProfile(s), isMe: isStudent(req) && s.id === req.session.student_id });
+  const isMe = !!s && isStudent(req) && s.id === req.session.student_id;
+  const viewerPending = isStudent(req) && !isMe && studentRow('id', req.session.student_id).status !== 'active';
+  // Pending profiles are invisible to other students; pending students can only see themselves.
+  if (!s || (s.status !== 'active' && !isMe && !isTeacher(req)) || viewerPending) {
+    return res.status(404).json({ error: 'No student has that ID.' });
+  }
+  res.json({ profile: publicProfile(s), isMe });
+});
+
+// Report a profile (fake, pretending to be someone, rude). One report per student per profile.
+const REPORT_REASONS = { fake: 'Fake profile', impersonation: 'Pretending to be someone else', rude: 'Rude name, photo or text' };
+app.post('/api/people/:code/report', studentApi, approvedOnly, limiter({ max: 10, windowMin: 60, countAll: true, name: 'report' }), (req, res) => {
+  const s = studentRow('code', req.params.code);
+  if (!s || s.status !== 'active') return res.status(404).json({ error: 'No student has that ID.' });
+  if (s.id === req.session.student_id) return res.status(400).json({ error: 'You can’t report yourself.' });
+  if (!REPORT_REASONS[req.body.reason]) return res.status(400).json({ error: 'Pick a reason.' });
+  db.prepare(`INSERT INTO reports (student_id, reporter_id, reason, created_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (student_id, reporter_id) DO UPDATE SET reason = excluded.reason, created_at = excluded.created_at`)
+    .run(s.id, req.session.student_id, req.body.reason, new Date().toISOString());
+  res.json({ ok: true });
 });
 
 /* ================================================================
@@ -312,7 +350,7 @@ app.get('/api/people/:code', anyUserApi, (req, res) => {
 app.get('/api/teacher/overview', teacherApi, (req, res) => {
   const classes = db.prepare(`
     SELECT c.id, c.name, c.grade,
-      (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS students,
+      (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id AND s.status = 'active') AS students,
       (SELECT AVG(g.score * 20.0 / a.max) FROM grades g JOIN assessments a ON a.id = g.assessment_id WHERE a.class_id = c.id) AS avg,
       (SELECT COUNT(*) FROM assessments a WHERE a.class_id = c.id AND a.date >= ?
          AND NOT EXISTS (SELECT 1 FROM grades g WHERE g.assessment_id = a.id)) AS upcoming
@@ -338,7 +376,7 @@ app.get('/api/teacher/class/:id', teacherApi, (req, res) => {
   const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(Number(req.params.id));
   if (!cls) return res.status(404).json({ error: 'That class doesn\'t exist.' });
   const subjectId = Number(req.query.subject) || null;
-  const students = db.prepare('SELECT id, code, name, avatar FROM students WHERE class_id = ? ORDER BY name').all(cls.id);
+  const students = db.prepare("SELECT id, code, name, avatar FROM students WHERE class_id = ? AND status = 'active' ORDER BY name").all(cls.id);
   const assessments = db.prepare(`
     SELECT a.id, a.title, a.date, a.max, a.subject_id, sub.name AS subject
     FROM assessments a JOIN subjects sub ON sub.id = a.subject_id
@@ -404,7 +442,7 @@ app.post('/api/teacher/import', teacherApi, (req, res) => {
   const a = validAssessment(req.body);
   if (a.error) return res.status(400).json(a);
   const rows = Array.isArray(req.body.rows) ? req.body.rows.slice(0, 500) : [];
-  const roster = db.prepare('SELECT id, code, name FROM students WHERE class_id = ?').all(a.classId);
+  const roster = db.prepare("SELECT id, code, name FROM students WHERE class_id = ? AND status = 'active'").all(a.classId);
   const byCode = new Map(roster.map((s) => [s.code.toUpperCase(), s]));
   const byName = new Map(roster.map((s) => [s.name.toLowerCase(), s]));
 
@@ -462,6 +500,81 @@ app.post('/api/teacher/student/:code/card/reset', teacherApi, async (req, res) =
   const s = studentRow('code', req.params.code);
   if (!s) return res.status(404).json({ error: 'No student has that ID.' });
   res.json(await resetCard(s.id, originOf(req)));
+});
+
+/* ================================================================
+   MODERATION: approve new profiles, handle reports, fix or remove students
+   ================================================================ */
+app.get('/api/teacher/moderation', teacherApi, (req, res) => {
+  const all = db.prepare("SELECT id, code, name, class_id, status FROM students").all();
+  const pending = db.prepare(`
+    SELECT s.id, s.code, s.name, s.avatar, s.about, s.created_at, s.joined_from, c.name AS class_name, s.class_id
+    FROM students s JOIN classes c ON c.id = s.class_id WHERE s.status = 'pending' ORDER BY s.id`).all()
+    .map((p) => {
+      const twins = all.filter((o) => o.id !== p.id && sameName(o.name) === sameName(p.name));
+      const fromSamePlace = p.joined_from ? db.prepare("SELECT COUNT(*) AS n FROM students WHERE joined_from = ? AND created_at >= datetime('now', '-1 day')").get(p.joined_from).n : 1;
+      const warnings = [];
+      twins.filter((t) => t.class_id === p.class_id).forEach((t) => warnings.push(`Same name as ${t.code} in this class${t.status === 'pending' ? ' (also waiting)' : ''}`));
+      if (twins.some((t) => t.class_id !== p.class_id)) warnings.push(`Same name as ${twins.filter((t) => t.class_id !== p.class_id).map((t) => t.code).join(', ')} in another class`);
+      if (fromSamePlace >= 5) warnings.push(`${fromSamePlace} profiles made from the same network in 24 h`);
+      return { code: p.code, name: p.name, avatar: p.avatar, about: p.about, className: p.class_name, createdAt: p.created_at, warnings };
+    });
+  const reports = db.prepare(`
+    SELECT s.code, s.name, s.avatar, c.name AS class_name, COUNT(r.id) AS count,
+      GROUP_CONCAT(DISTINCT r.reason) AS reasons, MAX(r.created_at) AS last
+    FROM reports r JOIN students s ON s.id = r.student_id JOIN classes c ON c.id = s.class_id
+    GROUP BY r.student_id ORDER BY count DESC, last DESC`).all()
+    .map((r) => ({ ...r, reasons: r.reasons.split(',').map((k) => REPORT_REASONS[k] || k) }));
+  res.json({ pending, reports });
+});
+
+function removeStudent(id) {
+  endStudentSessions(id);
+  db.prepare('DELETE FROM students WHERE id = ?').run(id); // grades, notes, attendance, reports go with it
+}
+
+app.post('/api/teacher/approvals/:code', teacherApi, (req, res) => {
+  const s = studentRow('code', req.params.code);
+  if (!s || s.status !== 'pending') return res.status(404).json({ error: 'That profile isn’t waiting for approval.' });
+  if (req.body.action === 'approve') db.prepare("UPDATE students SET status = 'active' WHERE id = ?").run(s.id);
+  else if (req.body.action === 'reject') removeStudent(s.id);
+  else return res.status(400).json({ error: 'Choose approve or reject.' });
+  res.json({ ok: true });
+});
+
+// One click to clean up a wave of fake sign-ups.
+app.post('/api/teacher/reject-all-pending', teacherApi, (req, res) => {
+  const ids = db.prepare("SELECT id FROM students WHERE status = 'pending'").all();
+  transaction(() => ids.forEach((r) => removeStudent(r.id)));
+  res.json({ ok: true, removed: ids.length });
+});
+
+app.post('/api/teacher/reports/:code', teacherApi, (req, res) => {
+  const s = studentRow('code', req.params.code);
+  if (!s) return res.status(404).json({ error: 'No student has that ID.' });
+  if (req.body.action === 'dismiss') db.prepare('DELETE FROM reports WHERE student_id = ?').run(s.id);
+  else if (req.body.action === 'remove') removeStudent(s.id);
+  else return res.status(400).json({ error: 'Choose dismiss or remove.' });
+  res.json({ ok: true });
+});
+
+// Teachers fix a wrong name or class, or remove a student completely.
+app.patch('/api/teacher/student/:code', teacherApi, (req, res) => {
+  const s = studentRow('code', req.params.code);
+  if (!s) return res.status(404).json({ error: 'No student has that ID.' });
+  const name = req.body.name !== undefined ? clean(req.body.name, 60) : s.name;
+  const cls = db.prepare('SELECT id FROM classes WHERE id = ?').get(Number(req.body.classId ?? s.class_id));
+  if (name.length < 2) return res.status(400).json({ error: 'Type the student’s full name.' });
+  if (!cls) return res.status(400).json({ error: 'Choose a class.' });
+  db.prepare('UPDATE students SET name = ?, class_id = ? WHERE id = ?').run(name, cls.id, s.id);
+  res.json({ ok: true });
+});
+
+app.delete('/api/teacher/student/:code', teacherApi, (req, res) => {
+  const s = studentRow('code', req.params.code);
+  if (!s) return res.status(404).json({ error: 'No student has that ID.' });
+  removeStudent(s.id);
+  res.json({ ok: true });
 });
 
 /* ================================================================
@@ -574,7 +687,7 @@ app.post('/api/teacher/attendance/all-present', teacherApi, (req, res) => {
   if (!cls) return res.status(404).json({ error: 'That class doesn\'t exist.' });
   const r = db.prepare(`
     INSERT INTO attendance (student_id, date, check_in, status)
-    SELECT id, ?, ?, 'present' FROM students WHERE class_id = ?
+    SELECT id, ?, ?, 'present' FROM students WHERE class_id = ? AND status = 'active'
     ON CONFLICT (student_id, date) DO NOTHING`).run(today(), new Date().toISOString(), cls.id);
   res.json({ ok: true, marked: Number(r.changes) });
 });
@@ -586,7 +699,7 @@ app.get('/api/teacher/attendance', teacherApi, (req, res) => {
   const rows = db.prepare(`
     SELECT s.code, s.name, s.avatar, a.check_in, a.check_out, a.status AS mark FROM students s
     LEFT JOIN attendance a ON a.student_id = s.id AND a.date = ?
-    WHERE s.class_id = ? ORDER BY s.name`).all(day, classId)
+    WHERE s.class_id = ? AND s.status = 'active' ORDER BY s.name`).all(day, classId)
     .map((r) => {
       const status = r.check_in ? statusOf({ check_in: r.check_in, status: r.mark }) : null;
       return {

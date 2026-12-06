@@ -27,7 +27,11 @@ let timer;
 
 async function load() {
   const q = $('#q').value.trim();
-  const data = await api(`/api/people?q=${encodeURIComponent(q)}&class=${cls}`);
+  let data;
+  try { data = await api(`/api/people?q=${encodeURIComponent(q)}&class=${cls}`); } catch (err) {
+    $('#results').innerHTML = `<p class="empty">${esc(err.message)}</p>`;
+    return;
+  }
   if (!$('#classes').children.length) {
     $('#classes').innerHTML = [['', 'All classes'], ...data.classes.map((c) => [c.id, c.name])]
       .map(([id, name]) => `<label class="choice"><input type="radio" name="cls" value="${id}" ${String(id) === cls ? 'checked' : ''}><span>${esc(name)}</span></label>`).join('');
@@ -38,7 +42,7 @@ async function load() {
         ${avatarImg(p.avatar, 'md')}
         <div class="grow">
           <a href="${profileUrl(esc(p.code))}" style="font-weight:600;color:var(--ink);text-decoration:none">${esc(p.name)}${p.code === data.me ? ' <span class="tag green">You</span>' : ''}</a>
-          <p class="faint ellipsis">Class ${esc(p.className)} · ${p.styleEmoji} ${esc(p.styleName)}</p>
+          <p class="faint ellipsis">${esc(p.code)} · Class ${esc(p.className)} · ${p.styleEmoji} ${esc(p.styleName)}</p>
         </div>
         ${p.favSubject ? `<span class="tag" title="Favourite subject">${esc(p.favSubject)}</span>` : ''}
       </li>`).join('')}</ul>`

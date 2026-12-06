@@ -45,6 +45,16 @@ async function render() {
       <div class="span-5">${stylePanel(p.style)}</div>
       <div class="span-7">${notesPanel(r, { onDelete: true })}</div>
       <div class="span-5">${attendancePanel(r.attendance, { you: false })}</div>
+      <section class="panel span-12" id="manage">
+        <div class="panel-head"><h2>Fix or remove this student</h2></div>
+        <form class="row" id="manage-form" style="align-items:flex-end;gap:16px">
+          <label class="field" style="flex:2;min-width:220px"><span>Full name</span><input class="input" name="fullname" value="${esc(p.name)}" maxlength="60"></label>
+          <label class="field" style="flex:1;min-width:140px"><span>Class</span><select class="input" name="cls"></select></label>
+          <button class="btn small" type="submit">Save changes</button>
+          <button class="btn danger small" type="button" id="remove-student">Remove student</button>
+        </form>
+        <p class="faint" style="margin-top:10px">Students can't change their own name, so fix spelling mistakes or a fake name here. Removing deletes the profile with all its grades, notes and attendance.</p>
+      </section>
     </div>`;
 
   $('#show-card').onclick = async (e) => {
@@ -54,6 +64,25 @@ async function render() {
     mountCard(root, card, { resetUrl: `/api/teacher/student/${encodeURIComponent(code)}/card/reset`, who: 'them' });
     root.hidden = false;
     e.target.textContent = 'Hide access card';
+  };
+
+  const { classes } = await api('/api/join/options');
+  const sel = $('#manage-form').cls;
+  sel.innerHTML = classes.map((c) => `<option value="${c.id}" ${c.name === p.className ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  $('#manage-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/api/teacher/student/${encodeURIComponent(code)}`, { method: 'PATCH', body: { name: e.target.fullname.value, classId: sel.value } });
+      toast('Student updated.');
+      render();
+    } catch (ex) { toast(ex.message); }
+  };
+  $('#remove-student').onclick = async () => {
+    if (!confirm(`Remove ${p.name} (${p.code}) and all their grades, notes and attendance? This can't be undone.`)) return;
+    try {
+      await api(`/api/teacher/student/${encodeURIComponent(code)}`, { method: 'DELETE' });
+      location.href = '/teacher';
+    } catch (ex) { toast(ex.message); }
   };
 
   $('#note-form').onsubmit = async (e) => {

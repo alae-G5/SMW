@@ -132,7 +132,7 @@ export function fullReport(s) {
     ? db.prepare(`
         SELECT s.code, s.name, s.avatar, c.name AS class_name
         FROM students s JOIN classes c ON c.id = s.class_id
-        WHERE s.fav_subject_id = ? AND s.id != ? AND c.grade = ?
+        WHERE s.fav_subject_id = ? AND s.id != ? AND c.grade = ? AND s.status = 'active'
         ORDER BY (s.class_id = ?) DESC, s.name LIMIT 3`).all(weakest.id, s.id, s.grade, s.class_id)
     : [];
 

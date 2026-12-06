@@ -75,7 +75,18 @@ const { ALL_LINES } = await import('../src/script.ts').catch(async () => {
   return new Function(`${src}; return { ALL_LINES };`)();
 });
 
-const model = env.MODEL_ID || 'eleven_v3';
+// Pick the newest model that can speak Arabic (v4 → v3 → multilingual v2), unless MODEL_ID is set.
+let model = env.MODEL_ID && env.MODEL_ID !== 'auto' ? env.MODEL_ID : null;
+if (!model) {
+  try {
+    const models = await (await call('/v1/models')).json();
+    const arabic = models.filter((m) => m.can_do_text_to_speech && (m.languages || []).some((l) => l.language_id === 'ar'));
+    const rank = (id) => (/v4/.test(id) ? 4 : /v3/.test(id) ? 3 : /multilingual_v2/.test(id) ? 2 : 1);
+    arabic.sort((a, b) => rank(b.model_id) - rank(a.model_id));
+    model = arabic[0]?.model_id || 'eleven_multilingual_v2';
+  } catch { model = 'eleven_multilingual_v2'; }
+}
+console.log(`  Model: ${model}`);
 const outDir = path.join(ROOT, 'public', 'voice');
 fs.mkdirSync(outDir, { recursive: true });
 const timing = {};
@@ -89,11 +100,20 @@ for (let i = 0; i < ALL_LINES.length; i++) {
       model_id: model,
       voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true, speed: 0.95 },
     };
-    if (model !== 'eleven_v3') {
+    if (/multilingual|turbo|flash/.test(model)) {
       body.previous_text = ALL_LINES[i - 1]?.ar;
       body.next_text = ALL_LINES[i + 1]?.ar;
     }
-    const res = await call(`/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: 'POST', body: JSON.stringify(body) });
+    let res;
+    try {
+      res = await call(`/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      if (model === 'eleven_multilingual_v2' || /401|quota|credits/i.test(err.message)) throw err;
+      console.log(`\n  ${model} failed (${err.message.slice(0, 120)}). Falling back to eleven_multilingual_v2.`);
+      model = 'eleven_multilingual_v2';
+      body.model_id = model;
+      res = await call(`/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: 'POST', body: JSON.stringify(body) });
+    }
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
     process.stdout.write(`  ${line.id} ✓ `);
   }
@@ -101,7 +121,7 @@ for (let i = 0; i < ALL_LINES.length; i++) {
   timing[line.id] = Math.round(durationInSeconds * 1000) / 1000;
 }
 
+const total = Object.values(timing).reduce((a, b) => a + b, 0);
 timing._voice = 1; // tells the video that real voice files exist
 fs.writeFileSync(path.join(ROOT, 'src', 'timing.json'), JSON.stringify(timing, null, 2));
-const total = Object.values(timing).reduce((a, b) => a + b, 0);
 console.log(`\n\n  Done: ${ALL_LINES.length} lines, ${total.toFixed(1)} s of speech. Timing saved to src/timing.json.\n`);

@@ -97,6 +97,19 @@ addColumn('notes', 'created_at', 'TEXT');
 addColumn('students', 'last_seen_at', 'TEXT');
 // Roll call: a teacher's mark ('present' | 'late' | 'absent'). Empty = worked out from the check-in time.
 addColumn('attendance', 'status', 'TEXT');
+// Anti-abuse: new self-made profiles wait for a teacher ('pending'); everyone already here is 'active'.
+addColumn('students', 'status', "TEXT NOT NULL DEFAULT 'active'");
+addColumn('students', 'joined_from', 'TEXT'); // hashed network address, to spot many sign-ups from one place
+db.exec(`
+  CREATE TABLE IF NOT EXISTS reports (
+    id          INTEGER PRIMARY KEY,
+    student_id  INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,  -- the profile reported
+    reporter_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    reason      TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    UNIQUE (student_id, reporter_id)
+  );
+`);
 db.exec(`
   UPDATE grades SET graded_at = (SELECT date FROM assessments a WHERE a.id = grades.assessment_id) || 'T15:00:00.000Z'
     WHERE graded_at IS NULL;

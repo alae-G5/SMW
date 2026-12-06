@@ -12,7 +12,7 @@ $('#app').innerHTML = `
   <form class="form" id="form" novalidate style="max-width:720px">
     <section class="panel form">
       <h2>You</h2>
-      <label class="field"><span>Full name</span><input class="input" name="name" value="${esc(p.name)}" maxlength="60" required></label>
+      <label class="field"><span>Full name</span><input class="input" name="name" value="${esc(p.name)}" maxlength="60" readonly aria-readonly="true" style="opacity:.7"><small>Only a teacher can change your name, so nobody can rename themselves as someone else.</small></label>
       <div class="field"><span>Profile picture</span>${avatarPicker(opts.avatars, p.avatar)}</div>
       <div class="field"><span>Gender</span>${genderChoices(p.gender)}</div>
       <label class="field"><span>Favourite subject</span>${subjectSelect(opts.subjects, p.favSubjectId)}</label>

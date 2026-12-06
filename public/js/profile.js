@@ -1,5 +1,6 @@
 import { $, api, esc, avatarImg, mountShell } from './core.js';
 import { stylePanel } from './report-view.js';
+import { reportProfile } from './quick-view.js';
 
 await mountShell('people');
 const code = decodeURIComponent(location.pathname.split('/').pop());
@@ -34,7 +35,9 @@ try {
       </section>
       <div class="span-5">${stylePanel(p.style)}</div>
     </div>
-    <p class="faint" style="margin-top:20px">Grades and teacher notes are private. Only ${isMe ? 'you, your family' : `${esc(p.name.split(' ')[0])}, their family`} and teachers can see them.</p>`;
+    <p class="faint" style="margin-top:20px">Grades and teacher notes are private. Only ${isMe ? 'you, your family' : `${esc(p.name.split(' ')[0])}, their family`} and teachers can see them.</p>
+    ${isMe ? '' : '<p style="margin-top:10px"><button class="link-btn" id="report" style="color:var(--ink-3)">Report this profile</button></p>'}`;
+  document.querySelector('#report')?.addEventListener('click', () => reportProfile(p));
 } catch (err) {
   $('#app').innerHTML = `<p class="empty">${esc(err.message)} <a href="/people">Back to people</a></p>`;
 }

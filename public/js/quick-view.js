@@ -20,8 +20,10 @@ export async function openPublicProfile(code) {
       </div>
       <p class="${p.about ? '' : 'muted'}">${p.about ? esc(p.about) : 'No description yet.'}</p>
       ${stylePanel(p.style)}
-      <p class="faint">Grades are private.</p>
-      <a class="btn ghost" href="/u/${esc(p.code)}">${isMe ? 'Open my profile' : 'Open full profile'}</a>`;
+      <p class="faint">${esc(p.code)} · Grades are private.</p>
+      <a class="btn ghost" href="/u/${esc(p.code)}">${isMe ? 'Open my profile' : 'Open full profile'}</a>
+      ${isMe ? '' : '<button class="link-btn" data-report style="justify-self:start;color:var(--ink-3)">Report this profile</button>'}`;
+    d.body.querySelector('[data-report]')?.addEventListener('click', () => reportProfile(p));
   } catch (err) {
     d.body.innerHTML = `<p class="empty">${esc(err.message)}</p>`;
   }
@@ -68,4 +70,29 @@ export async function openTeacherQuickView(code) {
   } catch (err) {
     d.body.innerHTML = `<p class="empty">${esc(err.message)}</p>`;
   }
+}
+
+/** Let a student flag a fake, impersonating or rude profile for teachers. */
+export function reportProfile(p) {
+  const d = openDrawer({
+    title: 'Report a profile',
+    body: `<p>What's wrong with <b>${esc(p.name)}</b> (${esc(p.code)})?</p>
+      <div class="choices stack" role="radiogroup">
+        <label class="choice"><input type="radio" name="reason" value="impersonation"><span>Pretending to be someone else</span></label>
+        <label class="choice"><input type="radio" name="reason" value="fake"><span>Fake profile, not a real student</span></label>
+        <label class="choice"><input type="radio" name="reason" value="rude"><span>Rude name, photo or text</span></label>
+      </div>
+      <p class="faint">Only teachers see reports. They won't tell ${esc(p.name.split(' ')[0])} who reported.</p>
+      <p class="error" role="alert" hidden></p>
+      <button class="btn" data-send>Send report</button>`,
+  });
+  d.body.querySelector('[data-send]').addEventListener('click', async () => {
+    const reason = d.body.querySelector('input[name=reason]:checked')?.value;
+    const err = d.body.querySelector('.error');
+    if (!reason) { err.textContent = 'Pick a reason.'; err.hidden = false; return; }
+    try {
+      await api(`/api/people/${encodeURIComponent(p.code)}/report`, { method: 'POST', body: { reason } });
+      d.body.innerHTML = '<p class="empty">Thanks. A teacher will look at it.</p>';
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  });
 }
