@@ -22,6 +22,20 @@ After setup, open:
 - `data/demo-cards.html`: printable QR cards for all fake students
 - `.env`: the **teacher code** and the **school code** (needed to create a new profile)
 
+## Teachers and the head teacher
+
+- **Head teacher (admin):** sign in on the teacher page with `TEACHER_CODE` from `.env`. Opens the **Staff** page to add teachers, show or reset their passcodes, limit them to their subjects, turn accounts off, and see the **activity log** (who changed which grade, note or homework).
+- **Teachers:** sign in with their **own passcode**. Notes, grades and homework are signed with their real name automatically. A teacher limited to Maths can't touch Physics grades.
+- Demo teachers and their passcodes: `data/demo-logins.md` (after `npm run seed`) or `data/demo-teachers.md`.
+
+## Homework
+
+Teachers post homework (class, subject, title, details, due date) on **Homework** and see how many students finished it. Students and parents see it on the home page and the Homework page, tick it off, and get new homework in the Updates bell.
+
+## New profiles and reports
+
+New self-made profiles wait for a teacher's approval and are invisible until then. Teachers see warnings for duplicate names and many sign-ups from one network, and can reject all at once. Students can report profiles; only teachers can rename students.
+
 ## Who can see what
 
 | | Classmates | Student & parents | Teachers |
